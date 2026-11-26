@@ -267,14 +267,30 @@ if (!window.__zoomwar_loaded) {
   // Other participants' bare names: read the name element rather than the
   // whole row (which also carries button text), and strip the role tag in
   // brackets ("Кирило (Хост)" -> "Кирило") instead of dropping the person.
+  // Avatar initials ("КВ", "ЕГ", "NX") sit in the row before the name and
+  // must never be taken for one.
+  const INITIALS_RE = /^[A-ZА-ЯЁІЇЄҐ0-9]{1,3}$/u;
+
+  // A row's display name: the longest plain text leaf, skipping avatar
+  // initials, role tags like "(Хост)" and anything inside buttons.
+  function rowName(row) {
+    let best = "";
+    for (const el of row.querySelectorAll("*")) {
+      if (el.children.length || el.closest("button")) continue;
+      const t = norm(el.textContent);
+      if (!t || INITIALS_RE.test(t) || /^\(.*\)$/.test(t)) continue;
+      if (t.length > best.length) best = t;
+    }
+    return best.replace(/\s*\([^)]*\)\s*$/, "").replace(/\.{3}$/, "").trim();
+  }
+
   function scrapeParticipants() {
     const names = [];
     for (const row of participantRows()) {
-      const nameEl = row.querySelector(
-        '[class*="display-name"], [class*="name-label"], [class*="__name"]');
-      const raw = norm((nameEl || row).textContent);
-      if (!raw || isMe(raw)) continue;
-      const name = raw.replace(/\s*\([^)]*\)\s*$/, "").replace(/\.{3}$/, "").trim();
+      // Judge "is this me" on the whole row: the name element alone may be
+      // missing the "(Я)" tag, which put your own initials in the pool.
+      if (isMe(norm(row.textContent))) continue;
+      const name = rowName(row);
       if (name.length > 1 && name.length < 50) names.push(name);
     }
     state.lastParticipants = [...new Set(names)];

@@ -260,16 +260,36 @@ def starts_with_any(text, words):
     return bool(t) and any(t == w or t.startswith(w) for w in words)
 
 
-def row_label(row):
-    """A participant row's text: its own name, else the first named
-    descendant (rows are often unnamed containers around a label)."""
-    nm = a_name(row)
-    if nm:
-        return nm
+# Avatar initials ("КВ", "ЕГ", "NX") sit in the row before the name and
+# must never be taken for one.
+INITIALS_RE = re.compile(r"^[A-ZА-ЯЁІЇЄҐ0-9]{1,3}$")
+
+
+def row_texts(row):
+    """Every text in a participant row: its own name plus named
+    non-button descendants (rows are often unnamed containers)."""
+    texts = [a_name(row)] if a_name(row) else []
     for n, _ in walk(row, max_nodes=80, max_depth=4):
         if n is not row and a_role(n) not in BUTTON_ROLES and a_name(n):
-            return a_name(n)
-    return ""
+            texts.append(a_name(n))
+    return texts
+
+
+def row_label(row):
+    """A row's display name: the longest text that is not avatar initials
+    or a bare role tag like "(Хост)"."""
+    best = ""
+    for t in row_texts(row):
+        t = t.strip()
+        if INITIALS_RE.match(t) or re.fullmatch(r"\(.*\)", t):
+            continue
+        if len(t) > len(best):
+            best = t
+    return best
+
+
+def row_is_me(row):
+    return any(SELF_RE.search(t) for t in row_texts(row))
 
 
 def find_self_row():
@@ -380,11 +400,11 @@ def scrape_participants():
     names = []
     parent = a_parent(row)
     for sib in a_children(parent) if parent is not None else []:
-        nm = row_label(sib)
-        if nm and not SELF_RE.search(nm):
-            name = bare_name(nm)
-            if 1 < len(name) < 50:
-                names.append(name)
+        if row_is_me(sib):
+            continue
+        name = bare_name(row_label(sib))
+        if 1 < len(name) < 50:
+            names.append(name)
     return list(dict.fromkeys(names))
 
 
