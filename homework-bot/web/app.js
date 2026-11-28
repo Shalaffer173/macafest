@@ -136,8 +136,10 @@ function taskNode(t, today) {
   const li = el('li', { className: `task${t.done ? ' done' : ''}${t.removed ? ' removed' : ''}${t.archived ? ' archived' : ''}${overdue(t, today) ? ' late' : ''}` },
     box,
     el('div', { className: 'body' },
-      el('div', { className: 'subject', textContent: t.subject }),
-      el('div', { className: t.text ? 'text' : 'text none', textContent: t.text || 'Без тексту завдання' })));
+      el('div', { className: 'subject' }, t.subject,
+        t.kind && el('span', { className: `kind${IMPORTANT_KINDS.has(t.kind) ? ' important' : ''}`, textContent: ` · ${KIND_ONE[t.kind]}` })),
+      el('div', { className: t.text ? 'text' : 'text none', textContent: t.text || 'Без тексту завдання' }),
+      t.note && el('div', { className: 'note mine', textContent: `✎ ${t.note}` })));
   if (overdue(t, today)) li.querySelector('.subject').setAttribute('aria-label', `${t.subject}, прострочено`);
   if (data.canAnswer && !t.removed) {
     // Отдельная кнопка: нажатие на саму карточку по-прежнему ставит галочку.
@@ -160,6 +162,11 @@ function taskNode(t, today) {
 }
 
 let subjectsOpen = false; // раскрыт ли список предметов в фильтре
+// Тип работы (определяет сервер по тексту задания): фильтр «только контрольные» и т. п.
+const KIND_NAMES = { control: 'Контрольні', independent: 'Самостійні', test: 'Тести', lab: 'Лабораторні', practical: 'Практичні' };
+const KIND_ONE = { control: 'Контрольна', independent: 'Самостійна', test: 'Тест', lab: 'Лабораторна', practical: 'Практична' };
+const IMPORTANT_KINDS = new Set(['control', 'independent', 'test']);
+let kindFilter = remembered('kindFilter', '') || null; // null — все типы
 
 function setHidden(list) {
   data.hiddenSubjects = list;
@@ -173,7 +180,7 @@ function subjectFilter(hidden) {
   if (subjects.length < 2) return [];
   const shownCount = subjects.filter((x) => !hidden.has(x)).length;
   const toggle = el('button', { className: 'filter-toggle',
-    textContent: `Предмети: ${shownCount === subjects.length ? 'усі' : `${shownCount} з ${subjects.length}`} ${subjectsOpen ? '▴' : '▾'}` });
+    textContent: `Предмети: ${shownCount === subjects.length ? 'усі' : `${shownCount} з ${subjects.length}`}${kindFilter ? ` · ${KIND_NAMES[kindFilter]}` : ''} ${subjectsOpen ? '▴' : '▾'}` });
   toggle.setAttribute('aria-expanded', String(subjectsOpen));
   toggle.addEventListener('click', () => { subjectsOpen = !subjectsOpen; render(); });
   if (!subjectsOpen) return [toggle];
@@ -188,14 +195,32 @@ function subjectFilter(hidden) {
     });
     return b;
   });
+  // Типы работ, которые реально встречаются в заданиях, — по одному можно выбрать.
+  const kinds = Object.keys(KIND_NAMES).filter((k) => data.tasks.some((t) => t.kind === k && !t.removed));
+  const kindRow = kinds.length > 0 && el('div', { className: 'subjects kinds' },
+    ...[[null, 'Усі типи'], ...kinds.map((k) => [k, KIND_NAMES[k]])].map(([k, label]) => {
+      const b = el('button', { textContent: label });
+      b.setAttribute('aria-pressed', String(kindFilter === k));
+      b.addEventListener('click', () => { kindFilter = k; remember('kindFilter', k ?? ''); render(); });
+      return b;
+    }));
   const all = el('button', { className: 'mini', textContent: 'Показати всі', disabled: hidden.size === 0 });
   all.addEventListener('click', () => setHidden([]));
   const none = el('button', { className: 'mini', textContent: 'Сховати всі', disabled: shownCount === 0 });
   none.addEventListener('click', () => setHidden(subjects));
-  return [toggle, el('div', { className: 'subjects' }, ...chips), el('div', { className: 'subjects-actions' }, all, none)];
+  return [toggle,
+    el('div', { className: 'filter-label', textContent: 'Предмети' }), el('div', { className: 'subjects' }, ...chips),
+    el('div', { className: 'subjects-actions' }, all, none),
+    kindRow && el('div', { className: 'filter-label', textContent: 'Тип роботи' }), kindRow];
 }
 
 let query = ''; // строка поиска во вкладке «Домашка»
+
+/** Серые карточки-заготовки, пока данные загружаются. */
+function skeleton(n) {
+  return [el('p', { className: 'muted', textContent: 'Завантажую дані зі щоденника…' }),
+    ...Array.from({ length: n }, () => el('div', { className: 'skeleton' }, el('i'), el('i'), el('i')))];
+}
 
 /** Список заданий, сгруппированный по дням. desc — новые сверху. */
 function taskGroups(list, today, { overdue = false, desc = false } = {}) {
@@ -215,11 +240,13 @@ function taskGroups(list, today, { overdue = false, desc = false } = {}) {
 
 function renderHomework(today) {
   if (answering) return renderAnswer();
+  if (data.syncing && !data.tasks.length) return skeleton(5);
   // Прогресс считаем по текущей неделе и дальше, плюс всё несделанное из прошлого.
   const monday = mondayOf(today);
   // Скрытые предметы не показываются и не идут в прогресс.
   const hidden = new Set(data.hiddenSubjects ?? []);
-  const visible = data.tasks.filter((t) => !hidden.has(t.subject));
+  if (kindFilter && !data.tasks.some((t) => t.kind === kindFilter)) kindFilter = null;
+  const visible = data.tasks.filter((t) => !hidden.has(t.subject) && (!kindFilter || t.kind === kindFilter));
   const live = visible.filter((t) => !t.removed && !t.archived && (t.due >= monday || !t.done));
   const doneCount = live.filter((t) => t.done).length;
   const pct = live.length ? Math.round((doneCount / live.length) * 100) : 0;
@@ -400,6 +427,29 @@ async function openTaskFile(file) {
   }
 }
 
+/** Своя заметка к заданию: хранится только в боте, сохраняется сама через секунду после ввода. */
+function noteEditor(t) {
+  const status = el('span', { className: 'muted note-status' });
+  const area = el('textarea', { className: 'note-input', value: t.note ?? '', rows: 2, maxLength: 500, placeholder: 'Нотатка для себе: «зробити до середи», «спитати в Олі»…' });
+  area.setAttribute('aria-label', 'Нотатка до завдання');
+  let timer = null;
+  const save = async () => {
+    clearTimeout(timer);
+    const note = area.value.trim();
+    if (note === (t.note ?? '')) return;
+    try {
+      await api(`/api/tasks/${encodeURIComponent(t.id)}/note`, { note });
+      t.note = note || null;
+      const real = data.tasks.find((x) => x.id === t.id);
+      if (real) real.note = t.note;
+      status.textContent = '✓ збережено';
+    } catch (e) { status.textContent = e.message; }
+  };
+  area.addEventListener('input', () => { status.textContent = ''; clearTimeout(timer); timer = setTimeout(save, 1000); });
+  area.addEventListener('blur', save);
+  return el('div', { className: 'note-box' }, el('div', { className: 'filter-label' }, 'Нотатка ', status), area);
+}
+
 function renderAnswer() {
   const a = answering;
   const t = a.task;
@@ -415,6 +465,7 @@ function renderAnswer() {
       t.undated && t.assigned && `задано ${shortDate(t.assigned)}`,
       t.topic].filter(Boolean).join(' · ') }),
     el('div', { className: `card tasktext${t.text ? '' : ' none'}` }, t.text ? linkified(t.text) : 'Без тексту завдання'),
+    noteEditor(t),
   ];
   if (!d) {
     const retry = el('button', { className: 'primary', textContent: 'Спробувати ще раз' });
@@ -828,6 +879,36 @@ function hourSelect(key, from, to, label) {
   return sel;
 }
 
+let calendarUrl = null;
+
+async function loadCalendar(reset = false) {
+  try { calendarUrl = (await api('/api/calendar', { reset })).url; } catch (e) { alert(e.message); }
+  render();
+}
+
+/** Ссылка-подписка: уроки и домашка в Google Календаре или календаре телефона. */
+function calendarBox() {
+  if (!calendarUrl) {
+    const get = el('button', { className: 'secondary', textContent: '📅 Отримати посилання на календар' });
+    get.addEventListener('click', () => loadCalendar());
+    return el('div', {}, el('p', { className: 'muted legend', textContent: 'Уроки й незроблена домашка з’являться у твоєму календарі й оновлюватимуться самі.' }), get);
+  }
+  const field = el('input', { type: 'text', className: 'search', value: calendarUrl, readOnly: true });
+  field.addEventListener('focus', () => field.select());
+  const copy = el('button', { className: 'secondary', textContent: 'Скопіювати' });
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(calendarUrl); copy.textContent = '✓ Скопійовано'; }
+    catch { field.focus(); field.select(); copy.textContent = 'Виділено — скопіюй вручну'; }
+  });
+  const reset = el('button', { className: 'mini', textContent: 'Скинути посилання' });
+  reset.addEventListener('click', () => { if (confirm('Старе посилання перестане працювати. Скинути?')) loadCalendar(true); });
+  return el('div', {}, field, copy,
+    el('p', { className: 'muted legend', textContent: 'Google Календар: «Інші календарі» → «+» → «З URL» і встав посилання. '
+      + 'На iPhone: Параметри → Календар → Облікові записи → Додати → Інше → Підписний календар. '
+      + 'Хто має посилання, бачить твій розклад і домашку — не пересилай його.' }),
+    reset);
+}
+
 function renderSettings() {
   const back = el('button', { className: 'back', textContent: '‹ Назад' });
   back.addEventListener('click', () => { settingsOpen = false; settingsSaved = null; render(); });
@@ -843,6 +924,8 @@ function renderSettings() {
     row('morningHour', 'Ранкове нагадування', 'Що треба здати сьогодні й ще не зроблено, і перший урок.', 5, 11),
     el('p', { className: 'muted legend', textContent: 'Час київський. Якщо все зроблено, бот нічого не пише. '
       + 'Про нові завдання, оцінки, пропуски й зміни в розкладі він повідомляє одразу, щойно їх помітить.' }),
+    el('h2', { textContent: 'Календар' }),
+    calendarBox(),
     el('h2', { textContent: 'Команди в чаті' }),
     el('ul', { className: 'rows commands' },
       ...[['/now', 'який урок зараз і скільки до дзвінка'], ['/bells', 'розклад дзвінків'], ['/today', 'розклад на сьогодні'],
@@ -932,8 +1015,22 @@ function nowCard(today) {
     el('div', { className: 'row' }, el('span'), go));
 }
 
+/** Контрольные, самостоятельные и тесты на ближайшую неделю — их видно сразу при открытии. */
+function upcomingImportant(today, hidden) {
+  const until = addDays(today, 7);
+  const list = data.tasks.filter((t) => IMPORTANT_KINDS.has(t.kind) && !hidden.has(t.subject) && !t.removed && !t.archived
+    && t.due >= today && t.due <= until).sort((a, b) => (a.due < b.due ? -1 : 1));
+  if (!list.length) return [];
+  return [el('section', { className: 'card exams' },
+    el('div', { className: 'label', textContent: '⚠️ Найближчі контрольні й тести' }),
+    el('ul', { className: 'rows' }, ...list.map((t) => el('li', {},
+      el('b', { textContent: t.due === today ? 'сьогодні' : t.due === addDays(today, 1) ? 'завтра' : shortDate(t.due) }),
+      ` · ${KIND_ONE[t.kind]} · ${t.subject}${t.done ? ' ✓' : ''}`))))];
+}
+
 function renderToday(today) {
   if (answering) return renderAnswer();
+  if (data.syncing && !data.tasks.length) return skeleton(4);
   const hidden = new Set(data.hiddenSubjects ?? []);
   const live = data.tasks.filter((t) => !hidden.has(t.subject) && !t.removed && !t.archived);
   const tomorrow = nextSchoolDate(today) ?? addDays(today, 1);
@@ -961,6 +1058,7 @@ function renderToday(today) {
 
   return [
     nowCard(today),
+    ...upcomingImportant(today, hidden),
     debtRow,
     ...block('Здати сьогодні', todayTasks, 'На сьогодні нічого не задано'),
     ...block(tomorrow === addDays(today, 1) ? 'На завтра' : dayLabel(tomorrow, today), tomorrowTasks, 'Поки нічого не задано'),
@@ -979,7 +1077,10 @@ function renderToday(today) {
 
 const TABS = [['today', 'Сьогодні'], ['homework', 'Домашка'], ['schedule', 'Розклад'], ['grades', 'Оцінки']];
 
+let entering = false; // анимировать появление содержимого после смены вкладки
+
 function switchView(id) {
+  entering = true;
   view = id;
   subject = null;
   answering = null;
@@ -1040,6 +1141,8 @@ function render() {
   // Системная кнопка «назад» в Telegram возвращает со страницы предмета или ответа к списку.
   if (settingsOpen || (view === 'grades' && (subject || reportCard)) || answering) tg?.BackButton?.show?.(); else tg?.BackButton?.hide?.();
 
+  app.classList.toggle('enter', entering);
+  if (entering) { entering = false; setTimeout(() => app.classList.remove('enter'), 300); }
   app.replaceChildren(...[
     el('header', {},
       el('div', {},

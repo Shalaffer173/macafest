@@ -10,6 +10,9 @@ import { encrypt, decrypt, verifyInitData, signToken, verifyToken } from './cryp
 import { syncUser, describeDiff } from './sync.js';
 import { createBot } from './telegram.js';
 import { createStats, syncMetrics } from './stats.js';
+import { taskKind } from './kinds.js';
+import { calendarToken, checkCalendarToken, buildCalendar } from './calendar.js';
+import { randomBytes } from 'node:crypto';
 import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, morningText } from './digest.js';
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
@@ -337,9 +340,10 @@ function state(tgId) {
     const login = logins.get(tgId);
     return { loggedIn: false, loggingIn: !!login?.pending, error: login?.error ?? u?.sync_error ?? null };
   }
-  const tasks = db.prepare(`SELECT task_id AS id, subject, text, topic, due, assigned, files, done, backdated, changed, removed, archived, answered, undated, first_seen AS firstSeen
+  const tasks = db.prepare(`SELECT task_id AS id, subject, text, topic, due, assigned, files, done, backdated, changed, removed, archived, answered, undated, first_seen AS firstSeen, note
     FROM tasks WHERE tg_id = ? ORDER BY due, subject`).all(tgId)
-    .map((t) => ({ ...t, done: !!t.done, backdated: !!t.backdated, changed: !!t.changed, removed: !!t.removed, archived: !!t.archived, answered: !!t.answered, undated: !!t.undated }));
+    .map((t) => ({ ...t, done: !!t.done, backdated: !!t.backdated, changed: !!t.changed, removed: !!t.removed, archived: !!t.archived, answered: !!t.answered, undated: !!t.undated,
+      kind: taskKind(t.text) })); // контрольна, самостійна, тест, лабораторна, практична или null
   const lessons = db.prepare(`SELECT lesson_id AS id, date, number, start, duration, subject, room, teacher, topic, status, reason
     FROM lessons WHERE tg_id = ? AND date >= ? ORDER BY date, number, start`).all(tgId, scheduleFrom());
   const grades = db.prepare(`SELECT grade_id AS id, subject, date, label, value, kind, type, topic, comment
@@ -432,6 +436,27 @@ async function handleApi(req, res, path) {
   if (req.method === 'POST' && path === '/api/sync') {
     startSync(tgId);
     return send(res, 200, state(tgId));
+  }
+
+  const nm = /^\/api\/tasks\/([^/]+)\/note$/.exec(path);
+  if (req.method === 'POST' && nm) {
+    const { note } = await readJson(req);
+    if (note != null && (typeof note !== 'string' || note.length > 500)) return send(res, 400, { error: 'Нотатка до 500 символів' });
+    const r = db.prepare('UPDATE tasks SET note = ? WHERE tg_id = ? AND task_id = ?').run(note?.trim() || null, tgId, decodeURIComponent(nm[1]));
+    return r.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Завдання не знайдено' });
+  }
+
+  if (req.method === 'POST' && path === '/api/calendar') {
+    // Личная ссылка на календарь; reset — выдать новую, старая перестанет работать.
+    const { reset } = await readJson(req);
+    const row = db.prepare('SELECT cal_salt FROM users WHERE tg_id = ? AND session IS NOT NULL').get(tgId);
+    if (!row) return send(res, 401, { error: 'Потрібно увійти' });
+    let salt = row.cal_salt;
+    if (!salt || reset) {
+      salt = randomBytes(12).toString('hex');
+      db.prepare('UPDATE users SET cal_salt = ? WHERE tg_id = ?').run(salt, tgId);
+    }
+    return send(res, 200, { url: `${config.publicUrl}/cal/${calendarToken(config.secretKey, tgId, salt)}.ics` });
   }
 
   const m = /^\/api\/tasks\/([^/]+)\/done$/.exec(path);
@@ -535,6 +560,19 @@ async function handleFile(res, token) {
   Readable.fromWeb(file.body).on('error', () => res.destroy()).pipe(res);
 }
 
+/** Календарь по личной ссылке: уроки с прошлой недели и несделанная домашка. */
+function handleCalendar(res, token) {
+  const tgId = checkCalendarToken(token, config.secretKey, (id) => db.prepare('SELECT cal_salt FROM users WHERE tg_id = ?').get(id)?.cal_salt);
+  if (!tgId) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Посилання недійсне'); return; }
+  const since = new Date(Date.parse(`${kyivNow().date}T00:00:00Z`) - 14 * 86400000).toISOString().slice(0, 10);
+  const hidden = new Set(parseList(db.prepare('SELECT hidden_subjects FROM users WHERE tg_id = ?').get(tgId)?.hidden_subjects));
+  const lessons = db.prepare('SELECT lesson_id, date, number, start, duration, subject, room, teacher, topic, status FROM lessons WHERE tg_id = ? AND date >= ?').all(tgId, since);
+  const tasks = db.prepare('SELECT task_id, subject, text, due, done, removed, archived, note FROM tasks WHERE tg_id = ? AND due >= ?').all(tgId, since)
+    .filter((t) => !hidden.has(t.subject));
+  res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=900' });
+  res.end(buildCalendar({ lessons, tasks }));
+}
+
 async function handleStatic(res, path) {
   const rel = normalize(path === '/' ? 'index.html' : path.slice(1));
   if (rel.startsWith('..') || !MIME[extname(rel)]) { res.writeHead(404).end(); return; }
@@ -550,6 +588,7 @@ createServer(async (req, res) => {
   try {
     if (path.startsWith('/api/')) await handleApi(req, res, path);
     else if (req.method === 'GET' && path.startsWith('/f/')) await handleFile(res, path.slice(3));
+    else if (req.method === 'GET' && /^\/cal\/[\w-]+\.ics$/.test(path)) handleCalendar(res, path.slice(5, -4));
     else if (req.method === 'GET') await handleStatic(res, path);
     else res.writeHead(405).end();
   } catch (e) {

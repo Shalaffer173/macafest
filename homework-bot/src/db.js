@@ -131,6 +131,13 @@ export function openDb(path) {
   }
   // v0.5.2: домашку из темы урока больше не показываем — удаляем такие записи (их id начинаются с «p»)
   db.exec("DELETE FROM tasks WHERE task_id LIKE 'p%'");
+  // v0.8: заметки к заданиям и секрет ссылки на календарь
+  if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'note')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN note TEXT'); // заметка ученика, хранится только в боте
+  }
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'cal_salt')) {
+    db.exec('ALTER TABLE users ADD COLUMN cal_salt TEXT'); // смена значения делает старую ссылку на календарь недействительной
+  }
   // v0.1.3: задания, по которым ученик сдал ответ в дневнике, отмечаются сделанными
   if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'answered')) {
     db.exec('ALTER TABLE tasks ADD COLUMN answered INTEGER NOT NULL DEFAULT 0');

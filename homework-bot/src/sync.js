@@ -309,7 +309,7 @@ export function describeDiff({ diff, first, grades, gradesSilent, schedule }) {
     for (const g of grades.added) {
       lines.push(g.kind === 'missing'
         ? `🚫 Пропуск: ${g.subject} за ${fmt(g.date)} (${g.label})`
-        : `📊 Оцінка: ${g.subject} — ${g.label}${kind(g)} за ${fmt(g.date)}`);
+        : `📊 Оцінка: ${g.subject} — ${g.label}${kind(g)} за ${fmt(g.date)}${g.comment ? `\n💬 «${cut(g.comment, 150)}»` : ''}`);
     }
     for (const g of grades.changed) {
       if (g.kind !== 'missing') lines.push(`📊 Оцінку змінено: ${g.subject} — ${g.oldLabel} → ${g.label}${kind(g)} за ${fmt(g.date)}`);

@@ -251,3 +251,38 @@ ul.rc { margin-top: 12px; }
 .linkrow.debts { box-shadow: inset 0 0 0 2px var(--danger); }
 .calm { margin: 4px 4px 0; }
 .right { display: flex; justify-content: flex-end; margin-top: 6px; }
+
+/* ---------- v0.8: тип работы, заметки, контрольные, календарь ---------- */
+.kind { font-weight: 500; color: var(--muted); }
+.kind.important { color: var(--warn); font-weight: 700; }
+.note.mine { font-style: italic; }
+.filter-label { margin: 10px 4px 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.subjects.kinds button { text-decoration: none; }
+.subjects.kinds button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.card.exams { margin-top: 12px; box-shadow: inset 0 0 0 2px var(--warn); }
+.card.exams .label { font-size: 13px; font-weight: 600; color: var(--warn); }
+.card.exams .rows { color: var(--text); font-size: 14px; }
+.note-box { margin-top: 10px; }
+.note-input { min-height: 56px; font-size: 14px; margin-top: 4px; }
+.note-status { text-transform: none; letter-spacing: 0; }
+
+/* заготовки при загрузке */
+.skeleton { background: var(--card); border-radius: 14px; padding: 14px; margin-top: 8px; display: grid; gap: 8px; }
+.skeleton i { display: block; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--muted) 22%, transparent); animation: pulse 1.2s ease-in-out infinite; }
+.skeleton i:nth-child(1) { width: 35%; }
+.skeleton i:nth-child(2) { width: 85%; }
+.skeleton i:nth-child(3) { width: 60%; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* анимации */
+main.enter > *:not(.tabbar) { animation: enter .22s ease-out; }
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+.task input { transition: background-color .15s, border-color .15s, transform .15s; }
+.task input:checked { animation: tick .25s ease-out; }
+@keyframes tick { 40% { transform: scale(1.25); } }
+.task .subject, .task .text { transition: color .2s; }
+.saved, .note-status { animation: fade .3s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

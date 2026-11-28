@@ -784,3 +784,69 @@ test('анонимная статистика: итоги по дням, оди�
   assert.deepEqual(syncMetrics(result), { found_tasks: 3, found_backdated: 1, found_undated: 1, found_changed: 1, found_grades: 1, found_absences: 1, found_schedule: 2 });
   assert.deepEqual(syncMetrics({ ...result, first: true }), {});
 });
+
+test('тип работы по тексту задания', async () => {
+  const { taskKind } = await import('../src/kinds.js');
+  const cases = {
+    'Підготуватись до контрольної роботи.': 'control',
+    'Повторити §4–6, буде тематичне оцінювання': 'control',
+    'Контрольний тест з теми': 'control',
+    'Самостійна робота №3': 'independent',
+    'https://vseosvita.ua/test/start/x виконати тест': 'test',
+    'https://vseosvita.ua/test/start/pno969 виконати завдання': null, // «test» только в ссылке
+    'Лабораторна робота 4': 'lab',
+    'Практична робота: контурна карта': 'practical',
+    'Самоконтроль, вправа 12': null,
+    '': null,
+  };
+  for (const [text, kind] of Object.entries(cases)) assert.equal(taskKind(text), kind, text);
+});
+
+test('вечерняя сводка и утро предупреждают о контрольных', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (tg_id, created_at) VALUES (1, 'x')").run();
+  db.prepare("INSERT INTO lessons (tg_id, lesson_id, date, number, start, duration, subject, status) VALUES (1, 'a', '2026-11-13', 1, '08:30', 45, 'Алгебра', 'normal')").run();
+  const task = db.prepare("INSERT INTO tasks (tg_id, task_id, subject, text, due, done, first_seen) VALUES (1, ?, ?, ?, ?, ?, 'x')");
+  task.run('1', 'Алгебра', 'Підготуватись до контрольної роботи', '2026-11-13', 1); // сделано, но предупредить всё равно надо
+  assert.equal(digestText(db, 1, '2026-11-12'), '⚠️ Завтра: контрольна з предмета «Алгебра»');
+  task.run('2', 'Хімія', '№ 5', '2026-11-13', 0);
+  assert.equal(digestText(db, 1, '2026-11-12'),
+    '⚠️ Завтра: контрольна з предмета «Алгебра»\n\n📚 На завтра 2 завдання, не зроблено 1:\n• Хімія: № 5');
+  assert.match(morningText(db, 1, '2026-11-13'), /^☀️ Доброго ранку!\n⚠️ Сьогодні: контрольна з предмета «Алгебра»\nНа сьогодні ще не зроблено 1 з 2/);
+});
+
+test('календарь: ссылка, подпись, формат iCalendar', async () => {
+  const { calendarToken, checkCalendarToken, buildCalendar } = await import('../src/calendar.js');
+  const key = 'ab'.repeat(32);
+  const token = calendarToken(key, 42, 'salt1');
+  assert.equal(checkCalendarToken(token, key, () => 'salt1'), 42);
+  assert.equal(checkCalendarToken(token, key, () => 'salt2'), null, 'после сброса старая ссылка не работает');
+  assert.equal(checkCalendarToken(token.replace(/^42/, '43'), key, () => 'salt1'), null, 'чужой id с той же подписью');
+  assert.equal(checkCalendarToken('../etc', key, () => 'x'), null);
+
+  const ics = buildCalendar({
+    now: new Date('2026-11-12T10:00:00Z'),
+    lessons: [
+      { lesson_id: 'l1', date: '2026-11-13', number: 2, start: '09:25', duration: 45, subject: 'Фізика', room: '305', teacher: 'Шевчук І. В.', topic: 'Закони; Ньютона', status: 'normal' },
+      { lesson_id: 'l2', date: '2026-11-13', number: 3, start: '10:25', duration: 45, subject: 'Хімія', status: 'canceled' },
+    ],
+    tasks: [
+      { task_id: '7', subject: 'Алгебра', text: 'Підготуватись до контрольної роботи, повторити §12', due: '2026-11-14', note: 'спитати в Олі' },
+      { task_id: '8', subject: 'Хімія', text: 'зроблене', due: '2026-11-14', done: 1 },
+    ],
+  });
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+  assert.match(ics, /DTSTART;TZID=Europe\/Kyiv:20261113T092500\r\nDTEND;TZID=Europe\/Kyiv:20261113T101000\r\nSUMMARY:2\. Фізика/);
+  assert.match(ics, /LOCATION:каб\. 305/);
+  assert.match(ics.replace(/\r\n /g, ''), /DESCRIPTION:Шевчук І\. В\.\\nЗакони\\; Ньютона/, 'спецсимволы экранированы');
+  assert.doesNotMatch(ics, /Хімія\r\n|lesson-l2/, 'отменённый урок и сделанная домашка не попадают');
+  assert.match(ics, /DTSTART;VALUE=DATE:20261114\r\nDTEND;VALUE=DATE:20261115\r\nSUMMARY:⚠️ Контрольна: Алгебра/);
+  assert.match(ics.replace(/\r\n /g, ''), /Нотатка: спитати в Олі/);
+  for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, `строка длиннее 75 байт: ${line}`);
+});
+
+test('комментарий учителя попадает в уведомление об оценке', () => {
+  const g = { id: '1', subject: 'Алгебра', date: '2026-11-12', label: '11', kind: 'current', type: 'Урок', comment: 'Молодець, але оформлення слабке' };
+  const text = describeDiff({ first: false, gradesSilent: false, diff: { added: [], changed: [], removed: [], moved: [] }, grades: { added: [g], changed: [] } });
+  assert.equal(text, '📊 Оцінка: Алгебра — 11 (урок) за 12.11\n💬 «Молодець, але оформлення слабке»');
+});

@@ -1,5 +1,7 @@
 // Тексты, которые бот пишет в чат сам или по команде: расписание на день, «что сейчас», звонки,
 // вечерняя сводка и утреннее напоминание.
+import { taskKind, KINDS, IMPORTANT } from './kinds.js';
+
 // Всё считается по киевскому времени и по данным, уже лежащим в базе, — без обращений к дневнику.
 
 const kyiv = new Intl.DateTimeFormat('en-CA', {
@@ -62,15 +64,24 @@ export function scheduleText(db, tgId, date, today) {
 const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'завдання' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'завдання' : 'завдань');
 
 /** Вечерняя сводка: что задано на следующий учебный день и не сделано. null — писать не о чем. */
+/** Строки о контрольных, самостоятельных и тестах на этот день (сделанные тоже — к ним всё равно надо готовиться). */
+function importantLines(tasks, when) {
+  const list = tasks.filter((t) => IMPORTANT.has(taskKind(t.text)));
+  const names = [...new Set(list.map((t) => `${KINDS[taskKind(t.text)].toLowerCase()} з предмета «${t.subject}»`))];
+  return names.map((n) => `⚠️ ${when.replace(/^./, (c) => c.toUpperCase())}: ${n}`);
+}
+
 export function digestText(db, tgId, today) {
   const date = nextSchoolDay(db, tgId, today);
   const tasks = tasksDue(db, tgId, date);
   const undone = tasks.filter((t) => !t.done);
-  if (!undone.length) return null;
   const when = date === addDays(today, 1) ? 'завтра' : `${DAYS_ACC[weekday(date)]}, ${short(date)}`;
+  const warn = importantLines(tasks, date === addDays(today, 1) ? 'завтра' : `у ${DAYS_ACC[weekday(date)]}, ${short(date)}`);
+  if (!undone.length) return warn.length ? warn.join('\n') : null;
+  const head = warn.length ? `${warn.join('\n')}\n\n` : '';
   const list = undone.slice(0, 8).map((t) => `• ${t.subject}: ${t.text ? cut(t.text.replace(/\s+/g, ' '), 80) : '(без тексту)'}`);
   if (undone.length > 8) list.push(`…і ще ${undone.length - 8}`);
-  return `📚 На ${when} ${tasks.length} ${plural(tasks.length)}, не зроблено ${undone.length}:\n${list.join('\n')}`;
+  return `${head}📚 На ${when} ${tasks.length} ${plural(tasks.length)}, не зроблено ${undone.length}:\n${list.join('\n')}`;
 }
 
 const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -135,10 +146,11 @@ export function bellsText(db, tgId, today) {
 export function morningText(db, tgId, today) {
   const tasks = tasksDue(db, tgId, today);
   const undone = tasks.filter((t) => !t.done);
-  if (!undone.length) return null;
+  const warn = importantLines(tasks, 'сьогодні');
+  if (!undone.length) return warn.length ? `☀️ Доброго ранку!\n${warn.join('\n')}` : null;
   const list = undone.slice(0, 8).map((t) => `• ${t.subject}: ${t.text ? cut(t.text.replace(/\s+/g, ' '), 80) : '(без тексту)'}`);
   if (undone.length > 8) list.push(`…і ще ${undone.length - 8}`);
   const first = lessonsOn(db, tgId, today)[0];
-  return `☀️ Доброго ранку! На сьогодні ще не зроблено ${undone.length} з ${tasks.length}:\n${list.join('\n')}`
+  return `☀️ Доброго ранку!${warn.length ? `\n${warn.join('\n')}\n` : ' '}На сьогодні ще не зроблено ${undone.length} з ${tasks.length}:\n${list.join('\n')}`
     + (first ? `\n\nПерший урок о ${first.start}: ${first.subject}${roomOf(first.room)}.` : '');
 }
