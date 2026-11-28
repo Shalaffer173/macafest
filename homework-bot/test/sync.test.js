@@ -850,3 +850,28 @@ test('комментарий учителя попадает в уведомле
   const text = describeDiff({ first: false, gradesSilent: false, diff: { added: [], changed: [], removed: [], moved: [] }, grades: { added: [g], changed: [] } });
   assert.equal(text, '📊 Оцінка: Алгебра — 11 (урок) за 12.11\n💬 «Молодець, але оформлення слабке»');
 });
+
+test('рассылка «что нового»: один раз на версию, только подписанным', async () => {
+  const { releaseNotes, compareVersions, announceRelease } = await import('../src/release.js');
+  const changelog = '# Что нового\n\n## 0.9.0\n\n- новое\n- ещё\n\n## 0.8.0\n\n- старое\n';
+  assert.equal(releaseNotes(changelog, '0.9.0'), '- новое\n- ещё');
+  assert.equal(releaseNotes(changelog, '0.8.0'), '- старое');
+  assert.equal(releaseNotes(changelog, '1.0.0'), null);
+  assert.ok(compareVersions('0.10.0', '0.9.1') > 0);
+  assert.equal(compareVersions('0.8.0', '0.8.0'), 0);
+
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (tg_id, created_at) VALUES (1, 'x'), (2, 'x'), (3, 'x')").run();
+  db.prepare('UPDATE users SET news = 0 WHERE tg_id = 3').run();
+  const sent = [];
+  const run = (version) => announceRelease({ db, version, changelog, pause: async () => {}, send: async (id, text) => sent.push([id, text]) });
+
+  assert.equal(await run('0.8.0'), 2);
+  assert.deepEqual(sent.map((x) => x[0]), [1, 2], 'отписавшийся не получает');
+  assert.match(sent[0][1], /^🆕 Обновление бота до версии 0\.8\.0\n\n- старое\n\nНе присылать такие сообщения: \/news$/);
+  assert.equal(await run('0.8.0'), 0, 'повторный запуск той же версии — тишина');
+  assert.equal(await run('0.7.0'), 0, 'откат на старую версию — тишина');
+  assert.equal(await run('0.9.0'), 2);
+  assert.equal(await run('0.9.1'), 0, 'нет раздела в changelog — не шлём, но версию запоминаем');
+  assert.equal(db.prepare("SELECT value FROM app_meta WHERE key = 'announced_version'").get().value, '0.9.1');
+});

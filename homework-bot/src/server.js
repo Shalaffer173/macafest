@@ -11,6 +11,7 @@ import { syncUser, describeDiff } from './sync.js';
 import { createBot } from './telegram.js';
 import { createStats, syncMetrics } from './stats.js';
 import { taskKind } from './kinds.js';
+import { announceRelease } from './release.js';
 import { calendarToken, checkCalendarToken, buildCalendar } from './calendar.js';
 import { randomBytes } from 'node:crypto';
 import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, morningText } from './digest.js';
@@ -121,6 +122,16 @@ const commands = {
       return { text: hour == null
         ? 'Ранкове нагадування вимкнено. Увімкнути: /morning 7'
         : `Ранкове нагадування увімкнено: щодня о ${hour}:00 напишу, що треба здати сьогодні й ще не зроблено.` };
+    },
+  },
+  '/news': {
+    description: 'сообщения о новых версиях бота: вкл/выкл',
+    run: async (tgId) => {
+      const row = db.prepare('SELECT news FROM users WHERE tg_id = ?').get(tgId);
+      if (!row) return needLogin;
+      const on = !row.news;
+      db.prepare('UPDATE users SET news = ? WHERE tg_id = ?').run(on ? 1 : 0, tgId);
+      return { text: on ? 'Буду присылать, что нового в обновлениях бота.' : 'Больше не буду присылать сообщения об обновлениях. Включить снова: /news' };
     },
   },
   '/delete': {
@@ -643,5 +654,16 @@ function backup() {
 }
 setTimeout(backup, 60_000).unref?.();
 setInterval(backup, 60 * 60_000).unref?.();
+
+// «Что нового»: через полминуты после запуска, когда бот уже на связи с Telegram.
+if (bot) {
+  setTimeout(async () => {
+    try {
+      const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8').catch(() => '');
+      const sent = await announceRelease({ db, version: VERSION, changelog, send: (id, text) => bot.send(id, text, true) });
+      if (sent) { console.log(`[release] разослано «что нового» в ${VERSION}: ${sent}`); stats.count('messages_sent', sent); }
+    } catch (e) { console.error('[release]', e.message); }
+  }, Number(process.env.RELEASE_DELAY_MS ?? 30_000)).unref?.();
+}
 
 if (bot) bot.poll();

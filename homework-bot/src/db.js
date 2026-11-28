@@ -85,6 +85,10 @@ export function openDb(path) {
       h    TEXT NOT NULL,
       PRIMARY KEY (date, h)
     );
+    CREATE TABLE IF NOT EXISTS app_meta (   -- служебные значения бота (например, о какой версии уже рассказали)
+      key   TEXT PRIMARY KEY,
+      value TEXT
+    );
     CREATE TABLE IF NOT EXISTS login_attempts (
       tg_id INTEGER NOT NULL,
       at    INTEGER NOT NULL
@@ -137,6 +141,10 @@ export function openDb(path) {
   }
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'cal_salt')) {
     db.exec('ALTER TABLE users ADD COLUMN cal_salt TEXT'); // смена значения делает старую ссылку на календарь недействительной
+  }
+  // v0.9: подписка на сообщения «что нового»
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'news')) {
+    db.exec('ALTER TABLE users ADD COLUMN news INTEGER NOT NULL DEFAULT 1');
   }
   // v0.1.3: задания, по которым ученик сдал ответ в дневнике, отмечаются сделанными
   if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'answered')) {
