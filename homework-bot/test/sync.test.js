@@ -378,7 +378,7 @@ test('ответ на задание: запросы в том же формат
     calls.push(call);
     const tail = u.pathname.replace('/api/v1/4047/Homework/77', '');
     if (u.pathname === '/api/auth/refresh' || u.pathname === '/api/v1/seplogin') return json({});
-    if (refuseWrites && call.method === 'POST') return json({ code: 'forbidden' }, 403);
+    if (refuseWrites && call.method === 'POST') return json({ code: 'forbidden' }, refuseWrites === 400 ? 400 : 403);
     if (tail === '') return json({ Id: 77, Embed: { Files: files } });
     if (tail === '/Answer') return json({ Items: answers });
     if (tail === '/UploadFile') { files = [...files, { Id: 9, Name: 'my.jpg', Role: 'Schoolboy', Size: 3 }]; return json([{ Id: 9 }]); }
@@ -429,16 +429,18 @@ test('ответ на задание: запросы в том же формат
     assert.equal(reopened.status, 'reopened');
     assert.equal(reopened.teacherComment, 'Допиши');
 
-    // проверенный ответ менять нельзя: до записи дело не доходит
+    // проверенную работу бот не блокирует сам — отправляет, а решает дневник
     answers = [{ Id: 300, Answer: 'x', AnswerChecked: true }];
-    const before = calls.length;
-    await assert.rejects(submitAnswer(session, '77', 'ще раз'), { code: 'answer_locked' });
-    assert.equal(calls.slice(before).some((c) => c.method === 'POST'), false);
+    await submitAnswer(session, '77', 'ще раз');
+    assert.deepEqual(last('/UpdateAnswer').json, { Id: 300, Answer: 'ще раз', Files: [] });
 
     // отказ дневника на запись — это не потеря сессии: пользователя не разлогинивает
     answers = [];
     refuseWrites = true;
     await assert.rejects(submitAnswer(session, '77', 'текст'), { code: 'forbidden' });
+    // а если дневник отвечает 400 на запись — понятная ошибка, без разлогинивания
+    refuseWrites = 400;
+    await assert.rejects(submitAnswer(session, '77', 'текст'), { code: 'rejected' });
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -173,6 +173,10 @@ async function api(session, path, params, opts = {}) {
       throw new EschoolError('forbidden', `Щоденник не дозволив цю дію (${res.status})`);
     }
   }
+  if (!res.ok && method !== 'GET' && res.status >= 400 && res.status < 500) {
+    // Дневник отказался принять изменение (например, работа уже проверена и закрыта).
+    throw new EschoolError('rejected', `Щоденник не прийняв зміни (помилка ${res.status}). Мабуть, учитель закрив роботу для змін`);
+  }
   if (!res.ok) throw new EschoolError('api_error', `Щоденник відповів помилкою ${res.status}`);
   const text = await res.text();
   if (!text.trim()) return null;
@@ -532,10 +536,9 @@ export async function removeAnswerFile(session, homeworkId, fileId) {
 
 /** Создаёт или меняет ответ на задание и возвращает то, что после этого реально лежит в дневнике. */
 export async function submitAnswer(session, homeworkId, text) {
+  // Проверенную учителем работу не блокируем сами: пусть решает дневник. Если он откажет,
+  // пользователь увидит отказ (ошибка 'rejected'), а не молчаливую блокировку.
   const current = await getAnswer(session, homeworkId);
-  if (current.status === 'checked') {
-    throw new EschoolError('answer_locked', 'Вчитель уже перевірив роботу — змінювати відповідь не можна');
-  }
   const answer = String(text ?? '').trim();
   const Files = current.files.map((f) => ({ Id: f.id }));
   // Пустой ответ (без текста и файлов) тоже отправляем: официальное приложение это позволяет.

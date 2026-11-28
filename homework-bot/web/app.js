@@ -422,12 +422,12 @@ function renderAnswer() {
     return [...head, a.busy && el('p', { className: 'muted', textContent: a.busy }), a.error && el('p', { className: 'error', textContent: a.error }), a.error && retry];
   }
 
-  const locked = d.status === 'checked';
+  const locked = false; // проверенную работу всё равно даём отправить — решает дневник
   const statusText = {
     todo: 'Ще не здано',
     submitted: `Здано${when(d.submittedAt) ? ` ${when(d.submittedAt)}` : ''}. Можна змінити, поки вчитель не перевірив.`,
     reopened: 'Вчитель повернув роботу на доопрацювання. Виправ відповідь і надішли ще раз.',
-    checked: 'Вчитель уже перевірив роботу — змінити відповідь не можна.',
+    checked: 'Вчитель уже перевірив роботу. Можна спробувати надіслати зміни — якщо щоденник їх не прийме, бот покаже це.',
   }[d.status];
 
   // Сохранить можно и пустой ответ, как в приложении «Єдиної Школи»: так задание отмечается сданным без текста и файлов.

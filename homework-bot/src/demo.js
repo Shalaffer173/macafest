@@ -129,7 +129,6 @@ export async function getAnswer(_session, id) {
 export async function uploadAnswerFile(_session, id, file, name) {
   await pause(700);
   const a = answerOf(String(id));
-  if (a.status === 'checked') throw Object.assign(new Error('Вчитель уже перевірив роботу — змінювати відповідь не можна'), { code: 'answer_locked' });
   a.files.push({ id: nextFileId++, name, size: file.size });
   return a.files[a.files.length - 1].id;
 }
@@ -141,7 +140,6 @@ export async function removeAnswerFile(_session, id, fileId) {
 export async function submitAnswer(_session, id, text) {
   await pause(600);
   const a = answerOf(String(id));
-  if (a.status === 'checked') throw Object.assign(new Error('Вчитель уже перевірив роботу — змінювати відповідь не можна'), { code: 'answer_locked' });
   Object.assign(a, { status: 'submitted', answerId: a.answerId ?? 3, text: String(text ?? '').trim(), submittedAt: new Date().toISOString() });
   return structuredClone(a);
 }
