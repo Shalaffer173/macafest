@@ -31,7 +31,9 @@ export async function announceRelease({ db, send, version, changelog, pause = (m
     ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(version);
   const notes = releaseNotes(changelog, version);
   if (!notes) return 0;
-  const text = `🆕 Обновление бота до версии ${version}\n\n${notes}\n\nНе присылать такие сообщения: /news`;
+  // «### ✨ Новое» → «✨ Новое:» — в Telegram решётки выглядели бы мусором.
+  const body = notes.replace(/^###\s+(.+)$/gm, '$1:').replace(/\n{3,}/g, '\n\n');
+  const text = `🆕 Обновление бота до версии ${version}\n\n${body}\n\nНе присылать такие сообщения: /news`;
   const ids = db.prepare('SELECT tg_id FROM users WHERE news = 1').all().map((r) => r.tg_id);
   let sent = 0;
   for (const id of ids) {

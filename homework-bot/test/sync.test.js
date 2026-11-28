@@ -875,3 +875,13 @@ test('рассылка «что нового»: один раз на верси�
   assert.equal(await run('0.9.1'), 0, 'нет раздела в changelog — не шлём, но версию запоминаем');
   assert.equal(db.prepare("SELECT value FROM app_meta WHERE key = 'announced_version'").get().value, '0.9.1');
 });
+
+test('«что нового»: подразделы «Новое» и «Исправлено» превращаются в заголовки без решёток', async () => {
+  const { announceRelease } = await import('../src/release.js');
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (tg_id, created_at) VALUES (1, 'x')").run();
+  const changelog = '## 1.0.0\n\n### ✨ Новое\n\n- фича\n\n### 🛠 Исправлено\n\n- баг\n';
+  const sent = [];
+  await announceRelease({ db, version: '1.0.0', changelog, pause: async () => {}, send: async (id, text) => sent.push(text) });
+  assert.equal(sent[0], '🆕 Обновление бота до версии 1.0.0\n\n✨ Новое:\n\n- фича\n\n🛠 Исправлено:\n\n- баг\n\nНе присылать такие сообщения: /news');
+});
