@@ -450,6 +450,77 @@ function noteEditor(t) {
   return el('div', { className: 'note-box' }, el('div', { className: 'filter-label' }, 'Нотатка ', status), area);
 }
 
+// ---------- ИИ-помощник (только для владельца бота: сервер присылает data.ai) ----------
+
+/** Уменьшает фото до 1600 px по большей стороне и сжимает в JPEG: так запрос дешевле и быстрее. */
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return { media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] };
+}
+
+const b64ToFile = (b64, name, type) => new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], name, { type });
+
+async function askAi(mode) {
+  const a = answering;
+  const h = a.ai;
+  h.busy = { solve: 'Розв’язую…', check: 'Перевіряю відповідь…', word: 'Готую документ Word…', slides: 'Готую презентацію…' }[mode];
+  h.error = null;
+  render();
+  try {
+    const image = h.photo ? await shrinkImage(h.photo) : null;
+    const out = await api(`/api/ai/${encodeURIComponent(a.task.id)}`, { mode, extra: h.extra, answer: a.text, image });
+    data.ai = out.usage;
+    if (out.file) {
+      a.pending.push(b64ToFile(out.file.base64, out.file.name, out.file.mime));
+      h.result = null;
+      h.note = `Файл «${out.file.name}» додано до відповіді (ще не надіслано). Перевір його перед здачею.`;
+    } else {
+      h.result = out.text;
+      h.note = null;
+    }
+  } catch (e) { h.error = e.message; }
+  h.busy = null;
+  if (answering === a) render();
+}
+
+function aiBox(a) {
+  if (!data.ai) return null;
+  const h = (a.ai ??= { open: false, extra: '', photo: null, result: null, note: null, busy: null, error: null });
+  const u = data.ai;
+  const toggle = el('button', { className: 'secondary', textContent: h.open ? '🤖 Сховати помічника' : '🤖 Помічник' });
+  toggle.addEventListener('click', () => { h.open = !h.open; render(); });
+  if (!h.open) return el('div', { className: 'ai-box' }, toggle);
+
+  const extra = el('textarea', { className: 'note-input', value: h.extra, rows: 2, maxLength: 1000, placeholder: 'Що саме зробити: «тільки № 247», «коротко», «план на 8 слайдів»…' });
+  extra.addEventListener('input', () => { h.extra = extra.value; });
+  const photo = el('input', { type: 'file', accept: 'image/*', hidden: true });
+  photo.addEventListener('change', () => { h.photo = photo.files[0] ?? null; render(); });
+  const photoBtn = el('button', { className: 'secondary', textContent: h.photo ? `📷 ${h.photo.name} ×` : '📷 Фото умови', disabled: !!h.busy });
+  photoBtn.addEventListener('click', () => { if (h.photo) { h.photo = null; render(); } else photo.click(); });
+
+  const btn = (mode, label) => {
+    const b = el('button', { className: 'secondary', textContent: label, disabled: !!h.busy || u.today >= u.limit });
+    b.addEventListener('click', () => askAi(mode));
+    return b;
+  };
+  const insert = h.result && el('button', { className: 'secondary', textContent: '⬇ Вставити у відповідь' });
+  insert?.addEventListener('click', () => { a.text = a.text.trim() ? `${a.text.trim()}\n\n${h.result}` : h.result; a.saved = false; render(); });
+
+  return el('div', { className: 'card ai-box' },
+    toggle,
+    extra, photo, photoBtn,
+    el('div', { className: 'ai-actions' }, btn('solve', '✍️ Розв’язати'), btn('check', '✅ Перевірити мою'), btn('word', '📄 Word'), btn('slides', '📊 Презентація')),
+    h.busy && el('p', { className: 'muted', textContent: h.busy }),
+    h.error && el('p', { className: 'error', textContent: h.error }),
+    h.note && el('p', { className: 'saved', textContent: h.note }),
+    h.result && el('div', { className: 'ai-result', textContent: h.result }),
+    insert,
+    el('p', { className: 'muted legend', textContent: `Сьогодні ${u.today}/${u.limit} · за місяць $${u.spent.toFixed(2)} з $${u.budget} · ${u.model}` }));
+}
+
 function renderAnswer() {
   const a = answering;
   const t = a.task;
@@ -518,6 +589,7 @@ function renderAnswer() {
     d.teacherFiles.length > 0 && el('h2', { textContent: 'Файли вчителя' }),
     d.teacherFiles.length > 0 && el('ul', {}, ...d.teacherFiles.map((f) => fileRow(f.name, fileSize(f.size), null, f))),
 
+    aiBox(a),
     el('h2', { textContent: 'Моя відповідь' }),
     el('p', { className: `status ${d.status}`, textContent: statusText }),
     d.teacherComment && el('p', { className: 'card comment' }, el('b', { textContent: 'Коментар учителя: ' }), d.teacherComment),

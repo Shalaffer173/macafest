@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, morningText } from './digest.js';
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
+import { createAi } from './ai.js';
 
 // Необработанная ошибка в фоне не должна молча валить бота: пишем её в журнал и работаем дальше.
 // Если упадёт совсем (uncaughtException), процесс завершится и npm run tunnel перезапустит его.
@@ -26,6 +27,7 @@ process.on('uncaughtException', (e) => { console.error('[crash] бот упал:
 const provider = config.demo ? demo : eschool;
 const db = openDb(config.dbPath);
 const stats = createStats(db, config.secretKey);
+const ai = createAi({ db, config: config.ai, demo: config.demo });
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const STARTED = Date.now();
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -279,11 +281,11 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, limit = 10000) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 10000) throw Object.assign(new Error('Слишком большой запрос'), { status: 413 });
+    if (raw.length > limit) throw Object.assign(new Error('Слишком большой запрос'), { status: 413 });
   }
   try { return raw ? JSON.parse(raw) : {}; } catch { throw Object.assign(new Error('Некорректный JSON'), { status: 400 }); }
 }
@@ -364,6 +366,7 @@ function state(tgId) {
     syncing: running.has(tgId), tasks, lessons, grades,
     semester2Start: u.semester2_start ?? null, // с какой даты идёт второй семестр, если дневник это сообщил
     canAnswer: typeof provider.submitAnswer === 'function',
+    ai: ai.allowed(tgId) && ai.available() ? ai.status(tgId) : null, // ИИ-помощник: только для разрешённых ID
     hiddenSubjects: parseList(u.hidden_subjects), // предметы, скрытые во вкладке «Домашка»
     ...notifyPrefs(tgId), // час вечерней сводки и утреннего напоминания (null — выключено)
   };
@@ -483,6 +486,23 @@ async function handleApi(req, res, path) {
       stats.seen(tgId);
     }
     return r.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Завдання не знайдено' });
+  }
+
+  // ----- ИИ-помощник: только для AI_ALLOWED_IDS -----
+  const aim = /^\/api\/ai\/([^/]+)$/.exec(path);
+  if (req.method === 'POST' && aim) {
+    if (!ai.allowed(tgId)) return send(res, 404, { error: 'Not found' });
+    const task = db.prepare('SELECT subject, text, topic FROM tasks WHERE tg_id = ? AND task_id = ?').get(tgId, decodeURIComponent(aim[1]));
+    if (!task) return send(res, 404, { error: 'Завдання не знайдено' });
+    const body = await readJson(req, 8_000_000);
+    try {
+      const out = await ai.run(tgId, { mode: body.mode, task, extra: body.extra, answer: body.answer, image: body.image ?? null });
+      console.log(`[ai] ${tgId}: ${body.mode}, $${out.cost.toFixed(4)}`);
+      return send(res, 200, out);
+    } catch (e) {
+      console.error(`[ai] ${tgId}: ${e.message}`);
+      return send(res, e.status ?? 500, { error: e.message, ai: ai.status(tgId) });
+    }
   }
 
   // ----- ответ на задание: читается и сохраняется прямо в дневнике -----

@@ -286,3 +286,8 @@ main.enter > *:not(.tabbar) { animation: enter .22s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ИИ-помощник */
+.ai-box { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.ai-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ai-result { white-space: pre-wrap; background: var(--bg, transparent); border-left: 3px solid #2a78d6; padding: 8px 10px; user-select: text; }

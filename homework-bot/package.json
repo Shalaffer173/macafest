@@ -1,10 +1,12 @@
 {
   "name": "homework-bot",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Telegram-бот с мини-приложением: домашние задания, расписание и оценки из «Єдиної Школи»",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "demo": "DEMO=1 node src/server.js",
@@ -14,5 +16,11 @@
     "stats": "node --no-warnings --env-file-if-exists=.env src/stats-report.js",
     "users": "node --no-warnings --env-file-if-exists=.env src/users.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "docx": "^9.16.2",
+    "pptxgenjs": "^4.0.1",
+    "zod": "^4.6.7"
   }
 }
