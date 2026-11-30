@@ -47,3 +47,15 @@ test('ошибки: 401 останавливает опрос, 429 ждёт Retr
   assert.equal(await nebo.tick(), 60_000);
   assert.equal(nebo.summary().stale, true);
 });
+
+test('статистика: фиксирует начало тревоги и где была цель', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createSkyLog } = await import('../src/neboskhyl.js');
+  const log = createSkyLog(new DatabaseSync(':memory:'));
+  const t = (minutes, km) => ({ type: 'shahed', minutes, distanceKm: km, probability: 75, toPoint: true });
+  log.record({ at: 0, alarm: false, threats: [] });
+  log.record({ at: 60_000, alarm: false, threats: [t(10, 30)] });
+  log.record({ at: 120_000, alarm: true, threats: [t(6, 18)] });
+  assert.equal(log.alarmsCount(), 1);
+  assert.match(log.report(), /shahed: 1 разів, медіана 6 хв \/ 18 км/);
+});

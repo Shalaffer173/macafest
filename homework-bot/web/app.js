@@ -1107,6 +1107,8 @@ function skyCard() {
   const src = el('a', { href: k.source.url, target: '_blank', rel: 'noopener', textContent: `Джерело: ${k.source.name}` });
   src.addEventListener('click', (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(k.source.url); } });
   const note = el('p', { className: 'muted legend' }, src, ' · не офіційне джерело, орієнтуйся на сирени й офіційні сигнали');
+  const learn = k.learning && k.learning.alarms < k.learning.need
+    && el('p', { className: 'muted legend', textContent: `🧠 Прогноз навчається: зібрано ${k.learning.alarms} з ${k.learning.need} тривог. Поки цифри — від Небосхилу.` });
   if (k.alarm) return el('div', { className: 'card sky alarm' }, el('b', { textContent: '🔴 Тривога — йди в укриття' }), note);
   if (!k.threat) return null; // спокійно — нічого не показуємо
   const t = k.threat;
@@ -1114,7 +1116,7 @@ function skyCard() {
   return el('div', { className: 'card sky' },
     el('b', { textContent: `🎲 Шанс тривоги: ${parts || 'є цілі поруч'}` }),
     el('div', { className: 'muted', textContent: [t.type, t.direction && `→ ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
-    note);
+    learn, note);
 }
 
 function renderToday(today) {

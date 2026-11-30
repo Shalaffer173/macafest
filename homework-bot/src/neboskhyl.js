@@ -5,6 +5,7 @@
 
 export const SOURCE = { name: 'Небосхил', url: 'https://neboskhyl.com' };
 const API = 'https://api.neboskhyl.com/api/partner/now';
+export const MIN_ALARMS = 20; // столько начал тревоги нужно, чтобы прогноз считался по своей статистике
 const PROB = { low: 25, medium: 50, high: 75, низька: 25, середня: 50, висока: 75 };
 
 const pickNum = (o, keys) => { for (const k of keys) { const v = Number(o?.[k]); if (o?.[k] != null && Number.isFinite(v)) return v; } return null; };
@@ -49,7 +50,7 @@ export function forecast({ alarm, threats }) {
   return { alarm: false, threat: relevant[0], count: relevant.length };
 }
 
-export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgent = 'CharityES/1.0', fetchImpl = fetch, intervalMs = 15_000 }) {
+export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgent = 'CharityES/1.0', fetchImpl = fetch, intervalMs = 15_000, onUpdate }) {
   let latest = null; // { at, raw, ...normalize }
   let lastError = null;
   let timer = null;
@@ -70,6 +71,7 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
       if (res.ok) {
         latest = { at: Date.now(), raw: body, ...normalize(body) };
         lastError = null;
+        try { onUpdate?.(latest); } catch (e) { console.error('[nebo] статистика:', e.message); }
         return intervalMs;
       }
       lastError = `${res.status} ${body.error ?? ''}`.trim();
@@ -111,4 +113,47 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
   }
 
   return { start: () => { stopped = false; loop(); }, stop: () => { stopped = true; clearTimeout(timer); }, tick, summary, debug };
+}
+
+/**
+ * Статистика для прогноза: когда начиналась тревога и где в этот момент были цели.
+ * Хранятся только обезличенные цифры (время, тип, км, минуты), без пользователей.
+ * Пока тревог мало, прогноз берётся у Небосхила, а статистика копится.
+ */
+export function createSkyLog(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS sky_log (
+    at INTEGER NOT NULL, alarm INTEGER NOT NULL, targets INTEGER NOT NULL,
+    type TEXT, minutes REAL, probability INTEGER, distance_km REAL, alarm_started INTEGER NOT NULL DEFAULT 0)`);
+  db.exec('CREATE INDEX IF NOT EXISTS sky_log_at ON sky_log(at)');
+  let prevAlarm = null, lastWrite = 0;
+
+  /** Пишем при смене тревоги и раз в минуту, пока рядом есть цели. В тишине — ничего. */
+  function record({ at, alarm, threats }) {
+    const started = prevAlarm === false && alarm;
+    const changed = prevAlarm !== null && prevAlarm !== alarm;
+    prevAlarm = alarm;
+    const near = threats.filter((t) => t.toPoint !== false && (t.minutes != null || t.distanceKm != null));
+    if (!changed && (!near.length || at - lastWrite < 60_000)) return;
+    lastWrite = at;
+    const best = near.sort((a, b) => (a.minutes ?? a.distanceKm ?? 1e9) - (b.minutes ?? b.distanceKm ?? 1e9))[0];
+    db.prepare('INSERT INTO sky_log VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(at, alarm ? 1 : 0, near.length,
+      best?.type ?? null, best?.minutes ?? null, best?.probability ?? null, best?.distanceKm ?? null, started ? 1 : 0);
+  }
+
+  const alarmsCount = () => db.prepare('SELECT COUNT(*) AS n FROM sky_log WHERE alarm_started = 1').get().n;
+
+  /** Для /nebostat: на каком расстоянии и за сколько минут обычно начиналась тревога. */
+  function report() {
+    const rows = db.prepare('SELECT type, minutes, distance_km AS km FROM sky_log WHERE alarm_started = 1').all();
+    const days = db.prepare('SELECT (MAX(at) - MIN(at)) / 86400000.0 AS d FROM sky_log').get().d ?? 0;
+    if (!rows.length) return `Статистика збирається ${days.toFixed(1)} дн. Початків тривоги ще не зафіксовано.`;
+    const med = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+    const byType = Object.entries(Object.groupBy(rows, (r) => r.type ?? 'невідомо')).map(([type, rs]) => {
+      const m = med(rs.map((r) => r.minutes)), km = med(rs.map((r) => r.km));
+      return `${type}: ${rs.length} разів, медіана ${m != null ? `${m} хв` : '—'} / ${km != null ? `${km} км` : '—'}`;
+    });
+    return [`Зібрано за ${days.toFixed(1)} дн.: ${rows.length} початків тривоги.`, 'Де була найближча ціль у момент початку тривоги:', ...byType].join('\n');
+  }
+
+  return { record, alarmsCount, report };
 }
