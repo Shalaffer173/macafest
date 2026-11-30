@@ -20,6 +20,28 @@ export function probability(v) {
   return Math.round(n <= 1 ? n * 100 : n);
 }
 
+const ON = new Set(['active', 'on', 'alert', 'alarm', 'air_raid', 'true', 'yes', '1', 'тривога', 'активна']);
+const OFF = new Set(['inactive', 'off', 'none', 'clear', 'calm', 'false', 'no', '0', 'відбій', 'немає', '']);
+
+/**
+ * Идёт ли тревога. Формат поля alert в документации не описан, поэтому понимаем разные варианты:
+ * true, "active", { active: true }, { status: "on" }, { point: {...}, city: {...} } и массивы районов.
+ * Если в alert есть часть про нашу точку или город — смотрим только её.
+ */
+export function isAlarm(v) {
+  if (v == null) return false;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v > 0;
+  if (typeof v === 'string') { const t = v.trim().toLowerCase(); return ON.has(t) ? true : OFF.has(t) ? false : false; }
+  if (Array.isArray(v)) return v.some(isAlarm);
+  for (const k of ['point', 'atPoint', 'city', 'hromada', 'community']) if (v[k] != null) return isAlarm(v[k]);
+  for (const k of ['active', 'isActive', 'is_active', 'on', 'enabled', 'alarm', 'alert']) if (typeof v[k] === 'boolean') return v[k];
+  for (const k of ['status', 'state', 'type', 'value']) if (typeof v[k] === 'string') return isAlarm(v[k]);
+  if (v.since || v.startedAt || v.started_at || v.start) return !(v.end || v.endedAt || v.ended_at);
+  for (const k of ['districts', 'raions', 'areas', 'items', 'list']) if (Array.isArray(v[k])) return v[k].some(isAlarm);
+  return false;
+}
+
 /**
  * Приводит ответ API к одному виду. Формат ответа в документации не описан, поэтому разбор терпимый
  * к названиям полей; настоящую структуру показывает команда /nebo, по ней разбор можно уточнить.
@@ -28,7 +50,7 @@ export function normalize(raw) {
   const list = Array.isArray(raw) ? raw
     : [raw?.objects, raw?.targets, raw?.items, raw?.threats, raw?.data, raw?.data?.objects].find(Array.isArray) ?? [];
   const alarmRaw = raw?.alarm ?? raw?.alert ?? raw?.air_alert ?? raw?.region?.alarm ?? raw?.alarm_active ?? null;
-  const alarm = typeof alarmRaw === 'object' && alarmRaw ? !!(alarmRaw.active ?? alarmRaw.status === 'active') : !!alarmRaw;
+  const alarm = isAlarm(alarmRaw);
   const threats = list.map((o) => ({
     type: pickStr(o, ['type', 'kind', 'category', 'target_type']) ?? 'ціль',
     minutes: pickNum(o, ['eta_min', 'eta_minutes', 'minutes', 'eta', 'time_to_point', 'eta_to_point']),

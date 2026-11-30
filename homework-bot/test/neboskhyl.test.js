@@ -59,3 +59,9 @@ test('статистика: фиксирует начало тревоги и г
   assert.equal(log.alarmsCount(), 1);
   assert.match(log.report(), /shahed: 1 разів, медіана 6 хв \/ 18 км/);
 });
+
+test('тривога в разных форматах поля alert', async () => {
+  const { isAlarm } = await import('../src/neboskhyl.js');
+  for (const v of [true, 'active', 'ON', { active: true }, { status: 'alert' }, { point: { active: true }, region: false }, { since: '2026-11-30T10:00:00Z' }, [{ active: false }, { active: true }]]) assert.equal(isAlarm(v), true, JSON.stringify(v));
+  for (const v of [false, null, 'off', { active: false }, { status: 'clear' }, { point: { active: false } }, []]) assert.equal(isAlarm(v), false, JSON.stringify(v));
+});
