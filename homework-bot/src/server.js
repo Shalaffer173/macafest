@@ -18,7 +18,7 @@ import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, m
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
 import { createAi } from './ai.js';
-import { createSky, createSkyLog, MIN_ALARMS } from './neboskhyl.js';
+import { createSky, createSkyLog, MIN_ALARMS, MIN_SAMPLES, HORIZON_MIN } from './neboskhyl.js';
 
 // Необработанная ошибка в фоне не должна молча валить бота: пишем её в журнал и работаем дальше.
 // Если упадёт совсем (uncaughtException), процесс завершится и npm run tunnel перезапустит его.
@@ -364,6 +364,14 @@ function scheduleFrom() {
   return d.toISOString().slice(0, 10);
 }
 
+/** Карточка Небосхила: что летит + наш процент, когда прогноз обучен. Список целей наружу не отдаём. */
+function skyState() {
+  const { approaching, ...s } = sky.summary();
+  const trained = skyLog.trained();
+  const chance = trained && !s.alarm ? skyLog.predict(approaching) : null;
+  return { ...s, chance: chance?.p ?? null, horizon: HORIZON_MIN, learning: trained ? null : { alarms: skyLog.alarmsCount(), need: MIN_ALARMS } };
+}
+
 function state(tgId) {
   const u = db.prepare('SELECT session, student_name, school_name, last_sync, sync_error, semester2_start, hidden_subjects FROM users WHERE tg_id = ?').get(tgId);
   if (!u?.session) {
@@ -383,7 +391,7 @@ function state(tgId) {
     syncing: running.has(tgId), tasks, lessons, grades,
     semester2Start: u.semester2_start ?? null, // с какой даты идёт второй семестр, если дневник это сообщил
     canAnswer: typeof provider.submitAnswer === 'function',
-    sky: skyFor(tgId, u.school_name) ? { ...sky.summary(), learning: { alarms: skyLog.alarmsCount(), need: MIN_ALARMS } } : null, // шанс тривоги по даним Небосхилу
+    sky: skyFor(tgId, u.school_name) ? skyState() : null, // шанс тривоги по даним Небосхилу
     ai: ai.allowed(tgId) && ai.available() ? ai.status(tgId) : null, // ИИ-помощник: только для разрешённых ID
     hiddenSubjects: parseList(u.hidden_subjects), // предметы, скрытые во вкладке «Домашка»
     ...notifyPrefs(tgId), // час вечерней сводки и утреннего напоминания (null — выключено)

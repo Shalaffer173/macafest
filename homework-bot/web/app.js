@@ -1107,15 +1107,16 @@ function skyCard() {
   const src = el('a', { href: k.source.url, target: '_blank', rel: 'noopener', textContent: `Джерело: ${k.source.name}` });
   src.addEventListener('click', (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(k.source.url); } });
   const note = el('p', { className: 'muted legend' }, src, ' · не офіційне джерело, орієнтуйся на сирени й офіційні сигнали');
-  const learn = k.learning && k.learning.alarms < k.learning.need
-    && el('p', { className: 'muted legend', textContent: `🧠 Прогноз навчається: зібрано ${k.learning.alarms} з ${k.learning.need} тривог. Поки цифри — від Небосхилу.` });
+  const learn = k.learning && el('p', { className: 'muted legend', textContent: `🧠 Шанс тривоги порахую, коли зберу статистику: тривог ${k.learning.alarms} з ${k.learning.need}.` });
   if (k.alarm) return el('div', { className: 'card sky alarm' }, el('b', { textContent: '🔴 Тривога — йди в укриття' }), note);
   if (!k.threat) return null; // спокійно — нічого не показуємо
   const t = k.threat;
-  const parts = [t.probability != null && `~${t.probability}%`, t.minutes != null && `за ${t.estimated ? '≈' : '~'}${Math.max(1, Math.round(t.minutes))} хв`].filter(Boolean).join(' ');
+  const what = [t.count > 1 ? `${t.type} ×${t.count}` : t.type, t.distanceKm != null && `${Math.round(t.distanceKm)} км`,
+    t.minutes != null && `${t.estimated ? '≈' : '~'}${Math.max(1, Math.round(t.minutes))} хв`].filter(Boolean).join(' · ');
+  const conf = t.probability == null ? null : t.probability >= 70 ? 'висока' : t.probability >= 40 ? 'середня' : 'низька';
   return el('div', { className: 'card sky' },
-    el('b', { textContent: `🎲 Шанс тривоги: ${parts || 'є цілі поруч'}` }),
-    el('div', { className: 'muted', textContent: [t.count > 1 ? `${t.type} ×${t.count}` : t.type, t.distanceKm != null && `${Math.round(t.distanceKm)} км`, t.direction && `біля: ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
+    el('b', { textContent: k.chance != null ? `🎲 Шанс тривоги в найближчі ${k.horizon} хв: ${k.chance}%` : `🎯 До Дніпра летить ${what}` }),
+    el('div', { className: 'muted', textContent: [k.chance != null && what, conf && `впевненість Небосхилу: ${conf}`, t.direction && `біля: ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
     learn, note);
 }
 

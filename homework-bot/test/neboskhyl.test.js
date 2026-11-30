@@ -51,16 +51,38 @@ test('ошибки: 401 останавливает опрос, 429 ждёт Retr
   assert.equal(nebo.summary().stale, true);
 });
 
-test('статистика: фиксирует начало тревоги и где была цель', async () => {
+test('статистика и прогноз: тревога после шахеда в 15 км', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createSkyLog, MIN_SAMPLES, MIN_ALARMS } = await import('../src/neboskhyl.js');
+  let clock = 0;
+  const log = createSkyLog(new DatabaseSync(':memory:'), { now: () => clock });
+  const shahed = (km, conf = 75) => ({ id: 's', typeKey: 'shahed', type: 'шахед', count: 1, distanceKm: km, minutes: km / 170 * 60, probability: conf, toPoint: true });
+  const MIN = 60_000;
+  // 30 атак: шахед в 15 км → через 5 минут тревога; шахед в 45 км → тревоги нет (повернул)
+  for (let i = 0; i < 30; i++) {
+    const base = i * 1000 * MIN;
+    log.record({ at: base, alarm: false, threats: [] });
+    for (let k = 0; k < 6; k++) log.record({ at: base + (1 + k) * MIN, alarm: false, threats: [shahed(45, 25)] });
+    for (let k = 0; k < 5; k++) log.record({ at: base + (100 + k) * MIN, alarm: false, threats: [shahed(15)] });
+    log.record({ at: base + 105 * MIN, alarm: true, threats: [shahed(5)] });
+    log.record({ at: base + 200 * MIN, alarm: false, threats: [] });
+  }
+  clock = 40_000 * MIN;
+  assert.equal(log.alarmsCount(), 30);
+  assert.ok(30 >= MIN_ALARMS);
+  const near = log.predict([shahed(15)]), far = log.predict([shahed(45, 25)]);
+  assert.ok(near.p >= 90, `близко: ${near.p}`);
+  assert.ok(far.p <= 10, `далеко: ${far.p}`);
+  assert.match(log.report(), /shahed, 10-20 км: 150\/150 → 100%/);
+  assert.equal(log.trained(), 30 * 11 >= MIN_SAMPLES);
+});
+
+test('мало данных — берётся оценка Небосхила', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { createSkyLog } = await import('../src/neboskhyl.js');
   const log = createSkyLog(new DatabaseSync(':memory:'));
-  const t = (minutes, km) => ({ type: 'shahed', minutes, distanceKm: km, probability: 75, toPoint: true });
-  log.record({ at: 0, alarm: false, threats: [] });
-  log.record({ at: 60_000, alarm: false, threats: [t(10, 30)] });
-  log.record({ at: 120_000, alarm: true, threats: [t(6, 18)] });
-  assert.equal(log.alarmsCount(), 1);
-  assert.match(log.report(), /shahed: 1 разів, медіана 6 хв \/ 18 км/);
+  assert.equal(log.trained(), false);
+  assert.deepEqual(log.predict([{ typeKey: 'shahed', distanceKm: 15, probability: 50 }]), { p: 50, n: 0, cell: 'Небосхил' });
 });
 
 test('тривога в разных форматах поля alert', async () => {
