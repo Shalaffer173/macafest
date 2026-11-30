@@ -39,12 +39,15 @@ export const config = {
     key: env.NEBOSKHYL_API_KEY || '',
     region: env.NEBOSKHYL_REGION || '04', // 04 — Дніпропетровська область
     lat: env.NEBOSKHYL_LAT || null, lon: env.NEBOSKHYL_LON || null, // точка: школа
-    radius: env.NEBOSKHYL_RADIUS || null, // 1–50 км
+    radius: env.NEBOSKHYL_RADIUS ? Math.min(50, Math.max(1, Math.round(Number(env.NEBOSKHYL_RADIUS)) || 5)) : null, // 1–50 км, больше Небосхил не принимает
     // Доступ дан только для школьного бота: показываем тем, у кого в дневнике эта школа (часть названия).
     school: (env.NEBOSKHYL_SCHOOL || '').toLowerCase(),
   },
 };
 
+if (env.NEBOSKHYL_RADIUS && Number(env.NEBOSKHYL_RADIUS) !== config.nebo.radius) {
+  console.warn(`[nebo] NEBOSKHYL_RADIUS=${env.NEBOSKHYL_RADIUS} вне 1–50 км, использую ${config.nebo.radius}`);
+}
 if (!/^[0-9a-f]{64}$/i.test(config.secretKey)) {
   throw new Error('SECRET_KEY должен быть 64 hex-символа (openssl rand -hex 32)');
 }
