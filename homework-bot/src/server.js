@@ -32,7 +32,9 @@ const ai = createAi({ db, config: config.ai, demo: config.demo });
 const skyLog = createSkyLog(db);
 const sky = config.nebo.key && !config.demo ? createSky({ ...config.nebo, regions: config.nebo.region, onUpdate: skyLog.record, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
 sky?.start();
-const skyFor = (school) => sky && (!config.nebo.school || String(school ?? '').toLowerCase().includes(config.nebo.school));
+// Пока прогноз не обучен, карточку видит только владелец. NEBOSKHYL_PUBLIC=1 — показать ученикам своей школы.
+const skyFor = (tgId, school) => sky && (tgId === config.adminId
+  || (config.nebo.public && (!config.nebo.school || String(school ?? '').toLowerCase().includes(config.nebo.school))));
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const STARTED = Date.now();
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -381,7 +383,7 @@ function state(tgId) {
     syncing: running.has(tgId), tasks, lessons, grades,
     semester2Start: u.semester2_start ?? null, // с какой даты идёт второй семестр, если дневник это сообщил
     canAnswer: typeof provider.submitAnswer === 'function',
-    sky: skyFor(u.school_name) ? { ...sky.summary(), learning: { alarms: skyLog.alarmsCount(), need: MIN_ALARMS } } : null, // шанс тривоги по даним Небосхилу
+    sky: skyFor(tgId, u.school_name) ? { ...sky.summary(), learning: { alarms: skyLog.alarmsCount(), need: MIN_ALARMS } } : null, // шанс тривоги по даним Небосхилу
     ai: ai.allowed(tgId) && ai.available() ? ai.status(tgId) : null, // ИИ-помощник: только для разрешённых ID
     hiddenSubjects: parseList(u.hidden_subjects), // предметы, скрытые во вкладке «Домашка»
     ...notifyPrefs(tgId), // час вечерней сводки и утреннего напоминания (null — выключено)

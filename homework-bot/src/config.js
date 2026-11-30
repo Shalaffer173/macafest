@@ -42,6 +42,7 @@ export const config = {
     radius: env.NEBOSKHYL_RADIUS ? Math.min(50, Math.max(1, Math.round(Number(env.NEBOSKHYL_RADIUS)) || 5)) : null, // 1–50 км, больше Небосхил не принимает
     // Доступ дан только для школьного бота: показываем тем, у кого в дневнике эта школа (часть названия).
     school: (env.NEBOSKHYL_SCHOOL || '').toLowerCase(),
+    public: env.NEBOSKHYL_PUBLIC === '1', // по умолчанию карточку видит только ADMIN_ID
   },
 };
 
