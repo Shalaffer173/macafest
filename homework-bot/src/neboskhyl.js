@@ -52,6 +52,7 @@ export function forecast({ alarm, threats }) {
 
 export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgent = 'CharityES/1.0', fetchImpl = fetch, intervalMs = 15_000, onUpdate }) {
   let latest = null; // { at, raw, ...normalize }
+  let sample = null; // последняя увиденная цель — для /nebo
   let lastError = null;
   let timer = null;
   let stopped = false;
@@ -70,6 +71,9 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
         latest = { at: Date.now(), raw: body, ...normalize(body) };
+        // Первую реальную цель запоминаем для /nebo: по ней видно настоящие названия полей.
+        const objs = Array.isArray(body?.objects) ? body.objects : [];
+        if (objs.length) sample = { at: latest.at, object: objs[0], alert: body.alert, point: body.point };
         lastError = null;
         try { onUpdate?.(latest); } catch (e) { console.error('[nebo] статистика:', e.message); }
         return intervalMs;
@@ -96,7 +100,8 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
 
   /** Что показать в приложении. Данные старше 2 минут считаются устаревшими и не показываются. */
   function summary() {
-    if (!latest || Date.now() - latest.at > 120_000) return { stale: true, error: lastError ? 'Дані Небосхилу зараз недоступні' : null, source: SOURCE };
+    // fresh=false — Небосхил сам говорит, что картина устарела: прогноз не показываем.
+    if (!latest || Date.now() - latest.at > 120_000 || latest.raw?.fresh === false) return { stale: true, error: lastError ? 'Дані Небосхилу зараз недоступні' : null, source: SOURCE };
     return { stale: false, updatedAt: new Date(latest.at).toISOString(), ...forecast(latest), source: SOURCE };
   }
 
@@ -107,6 +112,8 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
     return [
       `Відповідь ${Math.round((Date.now() - latest.at) / 1000)} с тому. Поля верхнього рівня: ${Array.isArray(latest.raw) ? '(масив)' : Object.keys(latest.raw).join(', ')}`,
       first ? `Перший об’єкт:\n${JSON.stringify(first, (k, v) => (typeof v === 'string' && v.length > 40 ? `${v.slice(0, 40)}…` : v), 1).slice(0, 1500)}` : 'Об’єктів зараз немає',
+      `alert: ${JSON.stringify(latest.raw?.alert)} · fresh: ${latest.raw?.fresh} · pictureAgeSec: ${latest.raw?.pictureAgeSec}`,
+      sample ? `Остання побачена ціль (${new Date(sample.at).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' })}):\n${JSON.stringify(sample.object, null, 1).slice(0, 1500)}` : 'Цілей ще не було від запуску',
       `Розібрано: тривога=${latest.alarm}, цілей=${latest.threats.length}`,
       `Помилка: ${lastError ?? 'немає'}`,
     ].join('\n\n');
