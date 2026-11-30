@@ -18,6 +18,7 @@ import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, m
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
 import { createAi } from './ai.js';
+import { createNeboskhyl } from './neboskhyl.js';
 
 // Необработанная ошибка в фоне не должна молча валить бота: пишем её в журнал и работаем дальше.
 // Если упадёт совсем (uncaughtException), процесс завершится и npm run tunnel перезапустит его.
@@ -28,6 +29,9 @@ const provider = config.demo ? demo : eschool;
 const db = openDb(config.dbPath);
 const stats = createStats(db, config.secretKey);
 const ai = createAi({ db, config: config.ai, demo: config.demo });
+const sky = config.nebo.key && !config.demo ? createNeboskhyl({ ...config.nebo, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
+sky?.start();
+const skyFor = (school) => sky && (!config.nebo.school || String(school ?? '').toLowerCase().includes(config.nebo.school));
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const STARTED = Date.now();
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -173,6 +177,11 @@ function statusText() {
     `Резервна копія: ${backup}`,
   ].join('\n');
 }
+commands['/nebo'] = {
+  run: async (tgId) => (config.adminId && tgId === config.adminId
+    ? { text: sky ? sky.debug() : 'Небосхил вимкнено: немає NEBOSKHYL_API_KEY у .env' }
+    : { text: 'Открой дневник кнопкой ниже или отправь /help.', button: true }),
+};
 commands['/status'] = {
   run: async (tgId) => (config.adminId && tgId === config.adminId
     ? { text: statusText() }
@@ -366,6 +375,7 @@ function state(tgId) {
     syncing: running.has(tgId), tasks, lessons, grades,
     semester2Start: u.semester2_start ?? null, // с какой даты идёт второй семестр, если дневник это сообщил
     canAnswer: typeof provider.submitAnswer === 'function',
+    sky: skyFor(u.school_name) ? sky.summary() : null, // шанс тривоги по даним Небосхилу
     ai: ai.allowed(tgId) && ai.available() ? ai.status(tgId) : null, // ИИ-помощник: только для разрешённых ID
     hiddenSubjects: parseList(u.hidden_subjects), // предметы, скрытые во вкладке «Домашка»
     ...notifyPrefs(tgId), // час вечерней сводки и утреннего напоминания (null — выключено)

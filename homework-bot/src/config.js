@@ -34,6 +34,15 @@ export const config = {
     monthlyBudget: Math.max(0.1, Number(env.AI_MONTHLY_BUDGET || 5)),
     lang: 'українською',
   },
+  // Небосхил: шанс тривоги на уроці. Ключ только здесь, на сервере (условие Небосхила).
+  nebo: {
+    key: env.NEBOSKHYL_API_KEY || '',
+    region: env.NEBOSKHYL_REGION || '04', // 04 — Дніпропетровська область
+    lat: env.NEBOSKHYL_LAT || null, lon: env.NEBOSKHYL_LON || null, // точка: школа
+    radius: env.NEBOSKHYL_RADIUS || null, // 1–50 км
+    // Доступ дан только для школьного бота: показываем тем, у кого в дневнике эта школа (часть названия).
+    school: (env.NEBOSKHYL_SCHOOL || '').toLowerCase(),
+  },
 };
 
 if (!/^[0-9a-f]{64}$/i.test(config.secretKey)) {

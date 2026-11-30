@@ -1100,6 +1100,23 @@ function upcomingImportant(today, hidden) {
       ` · ${KIND_ONE[t.kind]} · ${t.subject}${t.done ? ' ✓' : ''}`))))];
 }
 
+/** Шанс тривоги по даним Небосхилу. При оголошеній тривозі — тільки «йди в укриття». */
+function skyCard() {
+  const k = data.sky;
+  if (!k || k.stale) return k?.error ? el('p', { className: 'muted legend', textContent: k.error }) : null;
+  const src = el('a', { href: k.source.url, target: '_blank', rel: 'noopener', textContent: `Джерело: ${k.source.name}` });
+  src.addEventListener('click', (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(k.source.url); } });
+  const note = el('p', { className: 'muted legend' }, src, ' · не офіційне джерело, орієнтуйся на сирени й офіційні сигнали');
+  if (k.alarm) return el('div', { className: 'card sky alarm' }, el('b', { textContent: '🔴 Тривога — йди в укриття' }), note);
+  if (!k.threat) return null; // спокійно — нічого не показуємо
+  const t = k.threat;
+  const parts = [t.probability != null && `~${t.probability}%`, t.minutes != null && `за ~${Math.round(t.minutes)} хв`].filter(Boolean).join(' ');
+  return el('div', { className: 'card sky' },
+    el('b', { textContent: `🎲 Шанс тривоги: ${parts || 'є цілі поруч'}` }),
+    el('div', { className: 'muted', textContent: [t.type, t.direction && `→ ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
+    note);
+}
+
 function renderToday(today) {
   if (answering) return renderAnswer();
   if (data.syncing && !data.tasks.length) return skeleton(4);
@@ -1129,6 +1146,7 @@ function renderToday(today) {
   allGrades.addEventListener('click', () => switchView('grades'));
 
   return [
+    skyCard(),
     nowCard(today),
     ...upcomingImportant(today, hidden),
     debtRow,
