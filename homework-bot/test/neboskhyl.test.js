@@ -26,18 +26,21 @@ test('ключ только в заголовке, region обязателен',
 
 test('прогноз: самая вероятная цель, летящая к точке', () => {
   const n = normalize({ objects: [
-    { type: 'shahed', eta_min: 8, probability: 'medium', heading_to_point: true },
-    { type: 'shahed', eta_min: 6, probability: 'high', heading_to_point: true },
-    { type: 'missile', eta_min: 2, probability: 'high', heading_to_point: false },
+    { type: 'shahed', confidence: 'medium', toPoint: { distanceKm: 22.7, approaching: true } },
+    { type: 'shahed', confidence: 'high', toPoint: { distanceKm: 17, approaching: true } },
+    { type: 'missile', confidence: 'high', toPoint: { distanceKm: 20, approaching: false } },
+    { type: 'jet', confidence: 'low', toPoint: { distanceKm: 88.5, approaching: false } },
   ] });
   const f = forecast(n);
-  assert.equal(f.threat.minutes, 6);
+  assert.equal(f.threat.minutes, 6); // 17 км / 170 км/ч
+  assert.equal(f.threat.estimated, true);
+  assert.equal(f.threat.type, 'шахед');
   assert.equal(f.threat.probability, 75);
   assert.equal(f.count, 2);
 });
 
 test('при тривозі прогнозу немає', () => {
-  assert.deepEqual(forecast(normalize({ alarm: true, objects: [{ eta_min: 4, probability: 'high' }] })), { alarm: true });
+  assert.deepEqual(forecast(normalize({ alarm: true, alert: { on: true, unit: 'Дніпровський р-н' }, objects: [{ type: 'shahed', toPoint: { distanceKm: 5, approaching: true } }] })), { alarm: true });
 });
 
 test('ошибки: 401 останавливает опрос, 429 ждёт Retry-After', async () => {
@@ -64,4 +67,14 @@ test('тривога в разных форматах поля alert', async () 
   const { isAlarm } = await import('../src/neboskhyl.js');
   for (const v of [true, 'active', 'ON', { active: true }, { status: 'alert' }, { point: { active: true }, region: false }, { since: '2026-11-30T10:00:00Z' }, [{ active: false }, { active: true }]]) assert.equal(isAlarm(v), true, JSON.stringify(v));
   for (const v of [false, null, 'off', { active: false }, { status: 'clear' }, { point: { active: false } }, []]) assert.equal(isAlarm(v), false, JSON.stringify(v));
+});
+
+test('реальный ответ Небосхила: самолёт далеко и не к нам — прогноза нет', () => {
+  const raw = { region: '04', fresh: true, alert: { on: false }, objects: [{ id: '1E', number: 733, type: 'jet', count: 1,
+    position: { lat: 49.085, lon: 35.768, place: 'Огіївка' }, course: null, motion: null, confidence: 'low', toPoint: { distanceKm: 88.5, approaching: false } }] };
+  const n = normalize(raw);
+  assert.equal(n.threats[0].type, 'літак');
+  assert.equal(n.threats[0].probability, 25);
+  assert.equal(n.threats[0].direction, 'Огіївка');
+  assert.equal(forecast(n).threat, null);
 });

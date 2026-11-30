@@ -46,19 +46,42 @@ export function isAlarm(v) {
  * Приводит ответ API к одному виду. Формат ответа в документации не описан, поэтому разбор терпимый
  * к названиям полей; настоящую структуру показывает команда /nebo, по ней разбор можно уточнить.
  */
+// Типы целей Небосхила → подпись и типичная скорость (км/ч), если API не дал скорость сам.
+const TYPES = {
+  shahed: ['шахед', 170], drone: ['дрон', 170], uav: ['дрон', 170], gerbera: ['дрон-імітатор', 170],
+  missile: ['крилата ракета', 800], cruise: ['крилата ракета', 800], ballistic: ['балістика', 3000],
+  kab: ['КАБ', 400], guided_bomb: ['КАБ', 400], jet: ['літак', 700], aircraft: ['літак', 700], helicopter: ['гелікоптер', 200],
+};
+export const typeLabel = (t) => TYPES[String(t ?? '').toLowerCase()]?.[0] ?? (t || 'ціль');
+
+/**
+ * Приводит ответ API к одному виду. Формат Небосхила (30.11.2026):
+ * objects[]: { type, count, position: { lat, lon, place, time }, course, motion, confidence: low|medium|high,
+ *              toPoint: { distanceKm, approaching } }. Минут до точки API не даёт — считаем по скорости.
+ */
 export function normalize(raw) {
   const list = Array.isArray(raw) ? raw
     : [raw?.objects, raw?.targets, raw?.items, raw?.threats, raw?.data, raw?.data?.objects].find(Array.isArray) ?? [];
-  const alarmRaw = raw?.alarm ?? raw?.alert ?? raw?.air_alert ?? raw?.region?.alarm ?? raw?.alarm_active ?? null;
-  const alarm = isAlarm(alarmRaw);
-  const threats = list.map((o) => ({
-    type: pickStr(o, ['type', 'kind', 'category', 'target_type']) ?? 'ціль',
-    minutes: pickNum(o, ['eta_min', 'eta_minutes', 'minutes', 'eta', 'time_to_point', 'eta_to_point']),
-    probability: probability(o?.probability ?? o?.chance ?? o?.likelihood ?? o?.confidence),
-    toPoint: o?.heading_to_point ?? o?.to_point ?? o?.towards_point ?? o?.approaching ?? null,
-    distanceKm: pickNum(o, ['distance_km', 'distance', 'dist_km']),
-    direction: pickStr(o, ['direction', 'course', 'heading', 'target', 'destination']),
-  }));
+  const alarm = isAlarm(raw?.alert ?? raw?.alarm ?? null);
+  const threats = list.map((o) => {
+    const tp = o?.toPoint && typeof o.toPoint === 'object' ? o.toPoint : {};
+    const type = pickStr(o, ['type', 'kind']) ?? 'unknown';
+    const distanceKm = pickNum(tp, ['distanceKm', 'distance_km', 'distance']) ?? pickNum(o, ['distanceKm', 'distance_km']);
+    const speed = pickNum(o?.motion ?? {}, ['speedKmh', 'speed_kmh', 'speed']) ?? TYPES[type.toLowerCase()]?.[1] ?? null;
+    const given = pickNum(tp, ['etaMin', 'eta_min', 'etaMinutes', 'minutes']) ?? pickNum(o, ['etaMin', 'eta_min']);
+    const minutes = given ?? (distanceKm != null && speed ? Math.round((distanceKm / speed) * 600) / 10 : null);
+    const course = o?.course;
+    return {
+      type: typeLabel(type),
+      count: Number(o?.count) || 1,
+      minutes,
+      estimated: given == null && minutes != null, // минуты посчитаны ботом по типичной скорости
+      probability: probability(o?.probability ?? o?.confidence),
+      toPoint: typeof tp.approaching === 'boolean' ? tp.approaching : (typeof o?.toPoint === 'boolean' ? o.toPoint : null),
+      distanceKm,
+      direction: typeof course === 'string' ? course : (course?.to ?? course?.place ?? o?.position?.place ?? null),
+    };
+  });
   return { alarm, threats };
 }
 
@@ -66,7 +89,7 @@ export function normalize(raw) {
 export function forecast({ alarm, threats }) {
   if (alarm) return { alarm: true };
   const relevant = threats
-    .filter((t) => t.toPoint !== false && t.minutes != null && t.minutes <= 30)
+    .filter((t) => t.toPoint === true && t.minutes != null && t.minutes <= 30)
     .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0) || a.minutes - b.minutes);
   if (!relevant.length) return { alarm: false, threat: null, count: threats.length };
   return { alarm: false, threat: relevant[0], count: relevant.length };

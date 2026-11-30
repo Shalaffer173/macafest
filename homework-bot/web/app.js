@@ -1112,10 +1112,10 @@ function skyCard() {
   if (k.alarm) return el('div', { className: 'card sky alarm' }, el('b', { textContent: '🔴 Тривога — йди в укриття' }), note);
   if (!k.threat) return null; // спокійно — нічого не показуємо
   const t = k.threat;
-  const parts = [t.probability != null && `~${t.probability}%`, t.minutes != null && `за ~${Math.round(t.minutes)} хв`].filter(Boolean).join(' ');
+  const parts = [t.probability != null && `~${t.probability}%`, t.minutes != null && `за ${t.estimated ? '≈' : '~'}${Math.max(1, Math.round(t.minutes))} хв`].filter(Boolean).join(' ');
   return el('div', { className: 'card sky' },
     el('b', { textContent: `🎲 Шанс тривоги: ${parts || 'є цілі поруч'}` }),
-    el('div', { className: 'muted', textContent: [t.type, t.direction && `→ ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
+    el('div', { className: 'muted', textContent: [t.count > 1 ? `${t.type} ×${t.count}` : t.type, t.distanceKm != null && `${Math.round(t.distanceKm)} км`, t.direction && `біля: ${t.direction}`, k.count > 1 && `цілей: ${k.count}`].filter(Boolean).join(' · ') }),
     learn, note);
 }
 
