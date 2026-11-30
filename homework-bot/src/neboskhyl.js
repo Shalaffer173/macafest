@@ -72,6 +72,7 @@ export function normalize(raw) {
     const minutes = given ?? (distanceKm != null && speed ? Math.round((distanceKm / speed) * 600) / 10 : null);
     const course = o?.course;
     return {
+      id: o?.id ?? null,
       type: typeLabel(type),
       count: Number(o?.count) || 1,
       minutes,
@@ -164,7 +165,39 @@ export function createNeboskhyl({ key, region = '04', lat, lon, radius, userAgen
     ].join('\n\n');
   }
 
-  return { start: () => { stopped = false; loop(); }, stop: () => { stopped = true; clearTimeout(timer); }, tick, summary, debug };
+  const snapshot = () => (latest && Date.now() - latest.at <= 120_000 && latest.raw?.fresh !== false ? latest : null);
+  return { region, start: () => { stopped = false; loop(); }, stop: () => { stopped = true; clearTimeout(timer); }, tick, summary, debug, snapshot };
+}
+
+/**
+ * Несколько областей сразу: цели к Днепру летят и через соседние (например, Запорожскую — 23).
+ * Лимит Небосхила — на каждую область отдельно, поэтому у каждой свой опрос.
+ * Тревога берётся из первой (своей) области, цели — из всех, без повторов по id.
+ */
+export function createSky({ regions, onUpdate, ...opts }) {
+  const list = (Array.isArray(regions) ? regions : String(regions ?? '04').split(/[\s,]+/)).filter(Boolean);
+  const merged = () => {
+    const home = parts[0].snapshot();
+    if (!home) return null;
+    const seen = new Set(), threats = [];
+    for (const p of parts) for (const t of p.snapshot()?.threats ?? []) {
+      if (t.id != null && seen.has(t.id)) continue;
+      if (t.id != null) seen.add(t.id);
+      threats.push(t);
+    }
+    return { at: home.at, alarm: home.alarm, threats };
+  };
+  const parts = list.map((region, i) => createNeboskhyl({ ...opts, region,
+    onUpdate: i === 0 ? () => { const m = merged(); if (m) onUpdate?.(m); } : undefined }));
+  return {
+    start: () => parts.forEach((p, i) => setTimeout(p.start, i * 3000).unref?.()), // не одновременно
+    stop: () => parts.forEach((p) => p.stop()),
+    summary: () => {
+      const m = merged();
+      return m ? { stale: false, updatedAt: new Date(m.at).toISOString(), ...forecast(m), source: SOURCE } : parts[0].summary();
+    },
+    debug: () => parts.map((p) => `━━ Область ${p.region} ━━\n${p.debug()}`).join('\n\n').slice(0, 3900),
+  };
 }
 
 /**

@@ -37,7 +37,7 @@ export const config = {
   // Небосхил: шанс тривоги на уроці. Ключ только здесь, на сервере (условие Небосхила).
   nebo: {
     key: env.NEBOSKHYL_API_KEY || '',
-    region: env.NEBOSKHYL_REGION || '04', // 04 — Дніпропетровська область
+    region: env.NEBOSKHYL_REGION || '04,23', // своя область первой: 04 — Дніпропетровська, 23 — Запорізька
     lat: env.NEBOSKHYL_LAT || null, lon: env.NEBOSKHYL_LON || null, // точка: школа
     radius: env.NEBOSKHYL_RADIUS ? Math.min(50, Math.max(1, Math.round(Number(env.NEBOSKHYL_RADIUS)) || 5)) : null, // 1–50 км, больше Небосхил не принимает
     // Доступ дан только для школьного бота: показываем тем, у кого в дневнике эта школа (часть названия).

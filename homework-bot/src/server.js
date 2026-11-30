@@ -18,7 +18,7 @@ import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, m
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
 import { createAi } from './ai.js';
-import { createNeboskhyl, createSkyLog, MIN_ALARMS } from './neboskhyl.js';
+import { createSky, createSkyLog, MIN_ALARMS } from './neboskhyl.js';
 
 // Необработанная ошибка в фоне не должна молча валить бота: пишем её в журнал и работаем дальше.
 // Если упадёт совсем (uncaughtException), процесс завершится и npm run tunnel перезапустит его.
@@ -30,7 +30,7 @@ const db = openDb(config.dbPath);
 const stats = createStats(db, config.secretKey);
 const ai = createAi({ db, config: config.ai, demo: config.demo });
 const skyLog = createSkyLog(db);
-const sky = config.nebo.key && !config.demo ? createNeboskhyl({ ...config.nebo, onUpdate: skyLog.record, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
+const sky = config.nebo.key && !config.demo ? createSky({ ...config.nebo, regions: config.nebo.region, onUpdate: skyLog.record, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
 sky?.start();
 const skyFor = (school) => sky && (!config.nebo.school || String(school ?? '').toLowerCase().includes(config.nebo.school));
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;

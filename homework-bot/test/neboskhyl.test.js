@@ -78,3 +78,26 @@ test('реальный ответ Небосхила: самолёт далек�
   assert.equal(n.threats[0].direction, 'Огіївка');
   assert.equal(forecast(n).threat, null);
 });
+
+test('несколько областей: тревога из своей, цели из всех без повторов', async () => {
+  const { createSky } = await import('../src/neboskhyl.js');
+  const bodies = {
+    '04': { fresh: true, alert: { on: false }, objects: [{ id: 'a', type: 'shahed', confidence: 'high', toPoint: { distanceKm: 40, approaching: true } }] },
+    '23': { fresh: true, alert: { on: true }, objects: [{ id: 'a', type: 'shahed', confidence: 'high', toPoint: { distanceKm: 40, approaching: true } },
+      { id: 'b', type: 'shahed', confidence: 'medium', toPoint: { distanceKm: 17, approaching: true } }] },
+  };
+  const fetchImpl = async (url) => new Response(JSON.stringify(bodies[new URL(url).searchParams.get('region')]), { status: 200 });
+  const updates = [];
+  const sky = createSky({ key: 'x', regions: '04,23', fetchImpl, onUpdate: (m) => updates.push(m) });
+  // опрашиваем вручную через внутренние tick — эмулируем: сначала соседняя, потом своя
+  const { createNeboskhyl } = await import('../src/neboskhyl.js');
+  assert.ok(createNeboskhyl);
+  sky.start();
+  await new Promise((r) => setTimeout(r, 3300));
+  sky.stop();
+  const s = sky.summary();
+  assert.equal(s.alarm, false); // тревога в Запорожской не значит тревогу у нас
+  assert.equal(s.count, 2); // a не задвоилась, b пришла из соседней области
+  assert.equal(s.threat.distanceKm, 40); // high важнее medium
+  assert.ok(updates.length >= 1);
+});
