@@ -296,3 +296,8 @@ main.enter > *:not(.tabbar) { animation: enter .22s ease-out; }
 .sky { display: flex; flex-direction: column; gap: 4px; border-left: 4px solid #e0a100; }
 .sky.alarm { border-left-color: #d63a2a; }
 .sky a { color: inherit; }
+
+/* Камера и PDF */
+.attach-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pdf-toggle { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 15px; flex-wrap: wrap; }
+.pdf-toggle input { width: 20px; height: 20px; }

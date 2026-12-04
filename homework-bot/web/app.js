@@ -374,11 +374,74 @@ async function uploadFile(taskId, file) {
 }
 
 /** Загружает выбранные файлы по одному, затем сохраняет ответ. Что успело загрузиться, остаётся в дневнике. */
+// ---------- фото → один PDF (собирается прямо на телефоне, без библиотек) ----------
+
+const isPhoto = (f) => /^image\/(jpeg|png|webp|heic|heif|gif)$/i.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
+
+/** Фото в JPEG до 2000 px по большей стороне: PDF получается лёгким, а текст в тетради читается. */
+async function photoToJpeg(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height); // прозрачный PNG иначе станет чёрным
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+}
+
+/** Каждое фото — отдельная страница A4 (книжная или альбомная по форме фото). */
+async function photosToPdf(files, name) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  let size = 0;
+  const offsets = [];
+  const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); size += b.length; };
+  const obj = (n, body) => { offsets[n] = size; put(`${n} 0 obj\n`); for (const b of [].concat(body)) put(b); put('\nendobj\n'); };
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const pages = [];
+  let n = 3;
+  for (const f of files) {
+    const img = await photoToJpeg(f);
+    const land = img.w > img.h;
+    const [pw, ph] = land ? [842, 595] : [595, 842];
+    const m = 18, k = Math.min((pw - 2 * m) / img.w, (ph - 2 * m) / img.h);
+    const w = img.w * k, h = img.h * k, x = (pw - w) / 2, y = (ph - h) / 2;
+    const [pageN, contN, imgN] = [n, n + 1, n + 2];
+    n += 3;
+    const draw = `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im Do Q`;
+    obj(imgN, [`<< /Type /XObject /Subtype /Image /Width ${img.w} /Height ${img.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.bytes.length} >>\nstream\n`, img.bytes, '\nendstream']);
+    obj(contN, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    obj(pageN, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im ${imgN} 0 R >> >> /Contents ${contN} 0 R >>`);
+    pages.push(pageN);
+  }
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${pages.map((p) => `${p} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  const xref = size;
+  put(`xref\n0 ${n}\n0000000000 65535 f \n`);
+  for (let i = 1; i < n; i++) put(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  put(`trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new File(chunks, name, { type: 'application/pdf' });
+}
+
+const pdfName = (t) => `${t.subject.replace(/[\\/:*?"<>|]/g, ' ').trim()} ${shortDate(t.due).replace(/[\\/]/g, '.')}.pdf`;
+
 async function sendAnswer() {
   const a = answering;
   a.error = null;
   a.saved = false;
   try {
+    // Галочка «Фото в один PDF»: все новые фото склеиваются в один файл, остальные файлы идут как есть.
+    const photos = a.pending.filter(isPhoto);
+    if (remembered('photosToPdf', '1') === '1' && photos.length) {
+      a.busy = `Збираю ${photos.length > 1 ? `${photos.length} фото` : 'фото'} в PDF…`;
+      if (answering === a) render();
+      const pdf = await photosToPdf(photos, pdfName(a.task));
+      if (pdf.size > MAX_FILE) throw new Error('PDF вийшов більшим за 20 МБ — зніми галочку або надішли менше фото');
+      a.pending = [pdf, ...a.pending.filter((f) => !isPhoto(f))];
+    }
     while (a.pending.length) {
       a.busy = `Завантажую файл «${a.pending[0].name}»…`;
       if (answering === a) render();
@@ -575,6 +638,27 @@ function renderAnswer() {
   const add = el('button', { className: 'secondary', textContent: '📎 Додати файл', disabled: !!a.busy });
   add.addEventListener('click', () => picker.click());
 
+  // Камера: на телефоні відкривається одразу зйомка, як у «Єдиній Школі». Кожен знімок додається до відповіді.
+  const camera = el('input', { type: 'file', accept: 'image/*', hidden: true });
+  camera.setAttribute('capture', 'environment');
+  camera.addEventListener('change', () => {
+    const shots = [...camera.files].map((f, i) => (f.name && f.name !== 'image.jpg' ? f
+      : new File([f], `фото ${a.pending.filter(isPhoto).length + i + 1}.jpg`, { type: f.type || 'image/jpeg' })));
+    a.pending.push(...shots.filter((f) => f.size <= MAX_FILE));
+    a.error = shots.some((f) => f.size > MAX_FILE) ? 'Фото завелике: можна до 20 МБ' : null;
+    camera.value = '';
+    render();
+  });
+  const shoot = el('button', { className: 'secondary', textContent: '📷 Камера', disabled: !!a.busy });
+  shoot.addEventListener('click', () => camera.click());
+
+  const toPdf = el('input', { type: 'checkbox', checked: remembered('photosToPdf', '1') === '1', disabled: !!a.busy });
+  toPdf.addEventListener('change', () => { remember('photosToPdf', toPdf.checked ? '1' : '0'); render(); });
+  const pendingPhotos = a.pending.filter(isPhoto).length;
+  const pdfToggle = el('div', {},
+    el('label', { className: 'pdf-toggle' }, toPdf, ' Фото в один PDF'),
+    toPdf.checked && pendingPhotos > 0 && el('p', { className: 'muted legend', textContent: `${pendingPhotos} фото збереться в один PDF при збереженні` }));
+
   // file — файл, уже лежащий в дневнике: его имя становится кнопкой «открыть».
   const fileRow = (name, note, onRemove, file) => {
     const x = onRemove && el('button', { className: 'x', textContent: '×', disabled: !!a.busy });
@@ -598,7 +682,9 @@ function renderAnswer() {
       ...d.files.map((f) => fileRow(f.name, fileSize(f.size), locked ? null : () => removeFile(f), f)),
       ...a.pending.map((f, i) => fileRow(f.name, `${fileSize(f.size)} · ще не надіслано`, () => { a.pending.splice(i, 1); render(); }))),
     !locked && picker,
-    !locked && add,
+    !locked && camera,
+    !locked && el('div', { className: 'attach-row' }, shoot, add),
+    !locked && pdfToggle,
     a.busy && el('p', { className: 'muted', textContent: a.busy }),
     a.error && el('p', { className: 'error', textContent: a.error }),
     a.saved && el('p', { className: 'saved', textContent: '✓ Відповідь збережено в щоденнику' }),
