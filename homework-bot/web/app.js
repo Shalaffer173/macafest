@@ -314,7 +314,23 @@ function renderHomework(today) {
 // Ответ читается и сохраняется прямо в дневнике; у бота остаётся только отметка «сдано».
 
 let answering = null; // { task, data, text, pending, busy, error, saved }
-const MAX_FILE = 20 * 1024 * 1024;
+// Лимит «Єдиної Школи»: 100 МБ на все файлы одного задания в сумме (уже прикреплённые + новые).
+const MAX_FILE = 100 * 1024 * 1024;
+const answerBytes = (a) => (a.data?.files ?? []).reduce((n, f) => n + (f.size || 0), 0) + a.pending.reduce((n, f) => n + f.size, 0);
+
+/** Добавляет файлы к ответу, пока влезает в 100 МБ на задание. Возвращает текст ошибки или null. */
+function addPending(a, files) {
+  let used = answerBytes(a);
+  const skipped = [];
+  for (const f of files) {
+    if (used + f.size > MAX_FILE) { skipped.push(f); continue; }
+    a.pending.push(f);
+    used += f.size;
+  }
+  if (!skipped.length) return null;
+  const left = Math.max(0, MAX_FILE - used);
+  return `«${skipped[0].name}» не влазить: на одне завдання можна до 100 МБ файлів, вільно ще ${fileSize(left)}`;
+}
 const fileSize = (bytes) => (bytes == null ? '' : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1)} МБ`);
 function when(iso) {
   const d = new Date(iso ?? '');
@@ -439,8 +455,10 @@ async function sendAnswer() {
       a.busy = `Збираю ${photos.length > 1 ? `${photos.length} фото` : 'фото'} в PDF…`;
       if (answering === a) render();
       const pdf = await photosToPdf(photos, pdfName(a.task));
-      if (pdf.size > MAX_FILE) throw new Error('PDF вийшов більшим за 20 МБ — зніми галочку або надішли менше фото');
-      a.pending = [pdf, ...a.pending.filter((f) => !isPhoto(f))];
+      const rest = a.pending.filter((f) => !isPhoto(f));
+      const total = (a.data?.files ?? []).reduce((n, f) => n + (f.size || 0), 0) + rest.reduce((n, f) => n + f.size, 0) + pdf.size;
+      if (total > MAX_FILE) throw new Error('Разом із PDF файлів більше 100 МБ — зніми галочку або надішли менше фото');
+      a.pending = [pdf, ...rest];
     }
     while (a.pending.length) {
       a.busy = `Завантажую файл «${a.pending[0].name}»…`;
@@ -630,9 +648,8 @@ function renderAnswer() {
 
   const picker = el('input', { type: 'file', multiple: true, hidden: true });
   picker.addEventListener('change', () => {
-    const big = [...picker.files].filter((f) => f.size > MAX_FILE);
-    a.pending.push(...[...picker.files].filter((f) => f.size <= MAX_FILE));
-    a.error = big.length ? `Файл «${big[0].name}» завеликий: можна до 20 МБ` : null;
+    a.error = addPending(a, [...picker.files]);
+    picker.value = '';
     render();
   });
   const add = el('button', { className: 'secondary', textContent: '📎 Додати файл', disabled: !!a.busy });
@@ -644,8 +661,7 @@ function renderAnswer() {
   camera.addEventListener('change', () => {
     const shots = [...camera.files].map((f, i) => (f.name && f.name !== 'image.jpg' ? f
       : new File([f], `фото ${a.pending.filter(isPhoto).length + i + 1}.jpg`, { type: f.type || 'image/jpeg' })));
-    a.pending.push(...shots.filter((f) => f.size <= MAX_FILE));
-    a.error = shots.some((f) => f.size > MAX_FILE) ? 'Фото завелике: можна до 20 МБ' : null;
+    a.error = addPending(a, shots);
     camera.value = '';
     render();
   });

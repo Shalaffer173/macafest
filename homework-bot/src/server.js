@@ -307,13 +307,14 @@ async function readJson(req, limit = 10000) {
   try { return raw ? JSON.parse(raw) : {}; } catch { throw Object.assign(new Error('Некорректный JSON'), { status: 400 }); }
 }
 
-const MAX_FILE = 20 * 1024 * 1024;
-async function readFile20(req) {
+// Как в «Єдиній Школі»: до 100 МБ на все файлы одного задания. Один файл больше этого точно не пройдёт.
+const MAX_FILE = 100 * 1024 * 1024;
+async function readUpload(req) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_FILE) throw Object.assign(new Error('Файл завеликий: можна до 20 МБ'), { status: 413 });
+    if (size > MAX_FILE) throw Object.assign(new Error('Файл завеликий: можна до 100 МБ'), { status: 413 });
     chunks.push(chunk);
   }
   if (!size) throw Object.assign(new Error('Порожній файл'), { status: 400 });
@@ -557,7 +558,7 @@ async function handleApi(req, res, path) {
       if (req.method === 'POST' && action === 'files') {
         const name = fileName(req);
         const type = String(req.headers['content-type'] ?? 'application/octet-stream');
-        const file = new File([await readFile20(req)], name, { type });
+        const file = new File([await readUpload(req)], name, { type });
         await withSession(tgId, (s) => provider.uploadAnswerFile(s, taskId, file, name));
         return send(res, 200, await withSession(tgId, (s) => provider.getAnswer(s, taskId)));
       }
