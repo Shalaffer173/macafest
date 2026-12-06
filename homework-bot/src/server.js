@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, createWriteStream, openAsBlob } from 'node:fs';
+import { mkdir, unlink } from 'node:fs/promises';
+import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -307,18 +309,32 @@ async function readJson(req, limit = 10000) {
   try { return raw ? JSON.parse(raw) : {}; } catch { throw Object.assign(new Error('Некорректный JSON'), { status: 400 }); }
 }
 
-// Как в «Єдиній Школі»: до 100 МБ на все файлы одного задания. Один файл больше этого точно не пройдёт.
-const MAX_FILE = 100 * 1024 * 1024;
-async function readUpload(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > MAX_FILE) throw Object.assign(new Error('Файл завеликий: можна до 100 МБ'), { status: 413 });
-    chunks.push(chunk);
+// Лимита в боте нет: что примет «Єдина Школа», то и пройдёт, а её отказ покажем как есть.
+// Файл пишется во временный файл на диске, а не в память, чтобы большое видео не съело оперативку.
+// MAX_UPLOAD_MB в .env — необязательный предел на случай, если места на диске мало.
+const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_MB) > 0 ? Number(process.env.MAX_UPLOAD_MB) * 1024 * 1024 : Infinity;
+const TMP = join(dirname(config.dbPath === ':memory:' ? './data/x' : config.dbPath), 'tmp');
+async function withUpload(req, use) {
+  await mkdir(TMP, { recursive: true });
+  const path = join(TMP, `${Date.now()}-${randomBytes(6).toString('hex')}`);
+  try {
+    let size = 0;
+    const out = createWriteStream(path);
+    try {
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_UPLOAD) throw Object.assign(new Error(`Файл завеликий: можна до ${process.env.MAX_UPLOAD_MB} МБ`), { status: 413 });
+        if (!out.write(chunk)) await once(out, 'drain');
+      }
+    } finally {
+      out.end();
+      await once(out, 'close').catch(() => {});
+    }
+    if (!size) throw Object.assign(new Error('Порожній файл'), { status: 400 });
+    return await use(await openAsBlob(path), size);
+  } finally {
+    await unlink(path).catch(() => {});
   }
-  if (!size) throw Object.assign(new Error('Порожній файл'), { status: 400 });
-  return Buffer.concat(chunks);
 }
 
 /** Имя файла из заголовка: без путей и управляющих символов. */
@@ -558,8 +574,7 @@ async function handleApi(req, res, path) {
       if (req.method === 'POST' && action === 'files') {
         const name = fileName(req);
         const type = String(req.headers['content-type'] ?? 'application/octet-stream');
-        const file = new File([await readUpload(req)], name, { type });
-        await withSession(tgId, (s) => provider.uploadAnswerFile(s, taskId, file, name));
+        await withUpload(req, (blob) => withSession(tgId, (s) => provider.uploadAnswerFile(s, taskId, new File([blob], name, { type }), name)));
         return send(res, 200, await withSession(tgId, (s) => provider.getAnswer(s, taskId)));
       }
       if (req.method === 'POST' && fileId && action.endsWith('/link')) {
