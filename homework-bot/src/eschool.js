@@ -524,7 +524,7 @@ export async function openFile(session, homeworkId, fileId) {
 export async function uploadAnswerFile(session, homeworkId, file, name) {
   const form = new FormData();
   form.append('upload-file', file, name);
-  const res = await api(session, homeworkPath(session, homeworkId, '/UploadFile'), null, { method: 'POST', form, timeout: Math.max(180000, Math.round(file.size / 200_000) * 1000) }); // большой файл — дольше ждём (~200 КБ/с)
+  const res = await api(session, homeworkPath(session, homeworkId, '/UploadFile'), null, { method: 'POST', form, timeout: 180000 });
   const id = Array.isArray(res) ? res[0]?.Id : null;
   if (!Number.isInteger(id)) throw new EschoolError('upload_failed', 'Щоденник не прийняв файл');
   return id;

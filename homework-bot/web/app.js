@@ -314,10 +314,22 @@ function renderHomework(today) {
 // Ответ читается и сохраняется прямо в дневнике; у бота остаётся только отметка «сдано».
 
 let answering = null; // { task, data, text, pending, busy, error, saved }
-/** Добавляет файлы к ответу. Лимита в боте нет: если файл не примет «Єдина Школа», покажем её ошибку. */
+// Лимит «Єдиної Школи»: 100 МБ на все файлы одного задания в сумме (уже прикреплённые + новые).
+const MAX_FILE = 100 * 1024 * 1024;
+const answerBytes = (a) => (a.data?.files ?? []).reduce((n, f) => n + (f.size || 0), 0) + a.pending.reduce((n, f) => n + f.size, 0);
+
+/** Добавляет файлы к ответу, пока влезает в 100 МБ на задание. Возвращает текст ошибки или null. */
 function addPending(a, files) {
-  a.pending.push(...files);
-  return null;
+  let used = answerBytes(a);
+  const skipped = [];
+  for (const f of files) {
+    if (used + f.size > MAX_FILE) { skipped.push(f); continue; }
+    a.pending.push(f);
+    used += f.size;
+  }
+  if (!skipped.length) return null;
+  const left = Math.max(0, MAX_FILE - used);
+  return `«${skipped[0].name}» не влазить: на одне завдання можна до 100 МБ файлів, вільно ще ${fileSize(left)}`;
 }
 const fileSize = (bytes) => (bytes == null ? '' : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1)} МБ`);
 function when(iso) {
@@ -443,7 +455,10 @@ async function sendAnswer() {
       a.busy = `Збираю ${photos.length > 1 ? `${photos.length} фото` : 'фото'} в PDF…`;
       if (answering === a) render();
       const pdf = await photosToPdf(photos, pdfName(a.task));
-      a.pending = [pdf, ...a.pending.filter((f) => !isPhoto(f))];
+      const rest = a.pending.filter((f) => !isPhoto(f));
+      const total = (a.data?.files ?? []).reduce((n, f) => n + (f.size || 0), 0) + rest.reduce((n, f) => n + f.size, 0) + pdf.size;
+      if (total > MAX_FILE) throw new Error('Разом із PDF файлів більше 100 МБ — зніми галочку або надішли менше фото');
+      a.pending = [pdf, ...rest];
     }
     while (a.pending.length) {
       a.busy = `Завантажую файл «${a.pending[0].name}»…`;
