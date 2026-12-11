@@ -1,6 +1,6 @@
 {
   "name": "homework-bot",
-  "version": "0.9.3",
+  "version": "0.9.5",
   "private": true,
   "type": "module",
   "description": "Telegram-бот с мини-приложением: домашние задания, расписание и оценки из «Єдиної Школи»",

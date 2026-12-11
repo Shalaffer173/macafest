@@ -168,15 +168,36 @@ const KIND_ONE = { control: 'Контрольна', independent: 'Самості
 const IMPORTANT_KINDS = new Set(['control', 'independent', 'test']);
 let kindFilter = remembered('kindFilter', '') || null; // null — все типы
 
+// Выбор в фильтре держим локально, пока сервер не вернёт его же. Иначе автообновление во время
+// синхронизации (раз в 2 с) приносит старый список и «отменяет» нажатие.
+let pendingHidden = null; // { list, at }
+const sameList = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...(b ?? [])].sort());
+
+function applyPendingHidden() {
+  if (!pendingHidden || !data?.loggedIn) return;
+  // Пришёл новый ответ сервера (другой объект data): если в нём уже наш список — сервер догнал, отпускаем.
+  const fromServer = data !== pendingHidden.seen;
+  if ((fromServer && pendingHidden.saved && sameList(data.hiddenSubjects, pendingHidden.list)) || Date.now() - pendingHidden.at > 60_000) {
+    pendingHidden = null;
+    return;
+  }
+  data.hiddenSubjects = pendingHidden.list;
+  pendingHidden.seen = data;
+}
+
 function setHidden(list) {
-  data.hiddenSubjects = list;
+  const mine = { list, at: Date.now(), seen: null, saved: false };
+  pendingHidden = mine;
   render();
-  api('/api/prefs', { hiddenSubjects: list }).catch(() => { /* останется до следующего открытия */ });
+  api('/api/prefs', { hiddenSubjects: list })
+    .then(() => { mine.saved = true; mine.at = Date.now(); }) // сохранено: ждём, пока это увидит и state
+    .catch(() => { /* останется локально до минуты, потом — что на сервере */ });
 }
 
 /** Фильтр предметов: кнопка с числом показанных и раскрывающийся список переключателей. */
 function subjectFilter(hidden) {
-  const subjects = [...new Set(data.tasks.filter((t) => !t.removed).map((t) => t.subject))].sort((a, b) => a.localeCompare(b, 'uk'));
+  // Скрытые предметы показываем всегда, даже если заданий по ним сейчас нет, — иначе их не вернуть.
+  const subjects = [...new Set([...data.tasks.filter((t) => !t.removed).map((t) => t.subject), ...hidden])].sort((a, b) => a.localeCompare(b, 'uk'));
   if (subjects.length < 2) return [];
   const shownCount = subjects.filter((x) => !hidden.has(x)).length;
   const toggle = el('button', { className: 'filter-toggle',
@@ -1305,6 +1326,7 @@ function tabbar(today) {
 
 function render() {
   if (!data?.loggedIn) return renderLogin(data?.error);
+  applyPendingHidden();
   const today = todayIso();
 
   // В покое — две стрелки по кругу; во время обновления — шесть лучей, по которым шагами бежит яркость.
