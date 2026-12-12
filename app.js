@@ -1,4 +1,4 @@
-import { ATTRIBUTION, VECTOR_SOURCE, overlayLayers, rasterStyle, vectorStyle } from './map-style.js?v=9';
+import { ATTRIBUTION, VECTOR_SOURCE, overlayLayers, rasterStyle, vectorStyle } from './map-style.js?v=10';
 
 const MAPLIBRE_URL = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.11.2/dist/maplibre-gl.mjs';
 const STORAGE_KEY = 'dostavka:v1';
@@ -18,8 +18,16 @@ const DEFAULT_TEXT = {
   instructionsLabel: 'Інструкції',
   instructions: 'Залиште біля моїх дверей',
   noteLabel: 'Примітка',
-  note: 'Під’їзд 2, 5 поверх',
+  note: '',
   translate: 'Перекласти',
+  landmarkLabel: 'Орієнтир (необов’язково: назва готелю, офісного центру, ЖК)',
+  landmark: 'ЖК Сонячний',
+  entranceLabel: 'Під\'їзд/Вхід',
+  entrance: '2',
+  floorLabel: 'Поверх',
+  floor: '5',
+  apartmentLabel: 'Квартира або номер приміщення',
+  apartment: '45',
 };
 
 // Стартовый вид карты — Днепр, набережная.
@@ -76,8 +84,36 @@ const GROUPS = {
       { key: 'noteLabel', label: 'Заголовок' },
     ],
   },
+  landmark: {
+    title: 'Ориентир',
+    fields: [
+      { key: 'landmark', label: 'Ориентир' },
+      { key: 'landmarkLabel', label: 'Заголовок', multiline: true },
+    ],
+  },
+  entrance: {
+    title: 'Подъезд / вход',
+    fields: [
+      { key: 'entrance', label: 'Подъезд / вход' },
+      { key: 'entranceLabel', label: 'Заголовок' },
+    ],
+  },
+  floor: {
+    title: 'Этаж',
+    fields: [
+      { key: 'floor', label: 'Этаж' },
+      { key: 'floorLabel', label: 'Заголовок' },
+    ],
+  },
+  apartment: {
+    title: 'Квартира',
+    fields: [
+      { key: 'apartment', label: 'Квартира или помещение' },
+      { key: 'apartmentLabel', label: 'Заголовок' },
+    ],
+  },
   translate: {
-    title: 'Зелёная надпись внизу',
+    title: 'Зелёная надпись',
     fields: [{ key: 'translate', label: 'Текст' }],
   },
 };
@@ -158,6 +194,14 @@ function render() {
     noteLabel: t.noteLabel,
     note: t.note,
     translate: t.translate,
+    landmarkLabel: t.landmarkLabel,
+    landmark: t.landmark,
+    entranceLabel: t.entranceLabel,
+    entrance: t.entrance,
+    floorLabel: t.floorLabel,
+    floor: t.floor,
+    apartmentLabel: t.apartmentLabel,
+    apartment: t.apartment,
   };
   for (const el of document.querySelectorAll('[data-bind]')) {
     el.textContent = values[el.dataset.bind] ?? '';

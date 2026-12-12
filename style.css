@@ -2,7 +2,7 @@
   --map-bg: #272727;
   --sheet-bg: #161a19;
   --pill-bg: #242925;
-  --divider: #282d2b;
+  --divider: #262b27;
   --text: #eceeed;
   --text-label: #b0b6b4;
   --text-muted: #a9aeac;
@@ -290,7 +290,7 @@ body {
 }
 
 .sheet__content {
-  padding: 0 24px 18px;
+  padding: 0 24px 20px;
 }
 
 [data-edit] {
@@ -318,7 +318,7 @@ body {
 }
 
 .customer {
-  margin-top: 16px;
+  margin-top: 9.9px;
   font-size: 16px;
   font-weight: 700;
   line-height: 22px;
@@ -330,7 +330,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 6px;
+  margin-top: 5.2px;
   font-size: 16px;
   line-height: 22px;
 }
@@ -349,21 +349,26 @@ body {
 
 .divider {
   height: 1px;
-  margin-top: 11px;
   background: var(--divider);
 }
 
+.items + .divider {
+  margin-top: 18.4px;
+}
+
 .field {
-  padding-top: 19.5px;
+  padding-top: 18.2px;
 }
 
 .field__label {
   font-size: 14px;
-  line-height: 18px;
+  line-height: 19.5px;
   color: var(--text-label);
 }
 
+/* Пустое значение всё равно занимает строку — как «Примітка» на оригинале. */
 .field__value {
+  min-height: 22px;
   margin-top: 1px;
   font-size: 16px;
   line-height: 22px;
@@ -372,7 +377,11 @@ body {
 }
 
 .field + .divider {
-  margin-top: 10px;
+  margin-top: 9.7px;
+}
+
+.translate + .divider {
+  margin-top: 6.8px;
 }
 
 .translate {
@@ -382,6 +391,42 @@ body {
   font-weight: 600;
   line-height: 22px;
   color: var(--accent-text);
+}
+
+/* Круглые кнопки «Подзвонити» и «Чат» (только для вида). */
+.contacts {
+  display: flex;
+  margin-top: 24.5px;
+}
+
+.contact {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 111px;
+}
+
+.contact + .contact {
+  align-items: center;
+  width: 56px;
+}
+
+.contact__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--divider);
+  color: var(--text);
+}
+
+.contact__label {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 /* ---------- «Проблеми з доставкою?» и кнопка «На місці» (только для вида) ---------- */
