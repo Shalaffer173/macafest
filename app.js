@@ -1,4 +1,4 @@
-import { ATTRIBUTION, VECTOR_SOURCE, overlayLayers, rasterStyle, vectorStyle } from './map-style.js?v=10';
+import { ATTRIBUTION, VECTOR_SOURCE, overlayLayers, rasterStyle, vectorStyle } from './map-style.js?v=11';
 
 const MAPLIBRE_URL = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.11.2/dist/maplibre-gl.mjs';
 const STORAGE_KEY = 'dostavka:v1';
@@ -219,22 +219,29 @@ const sheetCards = sheet.querySelector('.sheet__cards');
 let drag = null;
 let suppressClickUntil = 0;
 
-// Панель поднимается не выше своего содержимого — как в настоящем приложении.
-function sheetHeight() {
-  const h = state.sheetH ?? Math.round(window.innerHeight * DEFAULT_SHEET_SHARE);
-  const max = Math.min(window.innerHeight - SHEET_TOP_GAP, sheetCards.offsetHeight);
-  return Math.min(Math.max(h, SHEET_MIN), max);
+// Положение панели — одно число: сколько содержимого видно снизу экрана.
+// Пока оно меньше высоты экрана, панель просто выезжает вверх; дальше она
+// упирается в верх экрана и содержимое прокручивается, чтобы был виден низ.
+function sheetPosition() {
+  const content = sheetCards.offsetHeight;
+  const maxH = Math.min(window.innerHeight - SHEET_TOP_GAP, content);
+  const wanted = state.sheetH ?? Math.round(window.innerHeight * DEFAULT_SHEET_SHARE);
+  const pos = Math.min(Math.max(wanted, SHEET_MIN), Math.max(content, SHEET_MIN));
+  const h = Math.min(pos, maxH);
+  return { pos, h, scroll: pos - h };
 }
 
 function layoutSheet() {
-  document.documentElement.style.setProperty('--sheet-h', `${sheetHeight()}px`);
+  const { h, scroll } = sheetPosition();
+  document.documentElement.style.setProperty('--sheet-h', `${h}px`);
+  sheetCards.style.transform = scroll ? `translateY(${-scroll}px)` : '';
 }
 
 // Панель двигается вверх-вниз, если потянуть за ползунок (или за любое место панели).
 // Короткое нажатие без движения открывает редактирование строки.
 sheet.addEventListener('pointerdown', (e) => {
   if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  drag = { id: e.pointerId, startY: e.clientY, startH: sheetHeight(), moving: false };
+  drag = { id: e.pointerId, startY: e.clientY, startPos: sheetPosition().pos, moving: false };
 });
 
 sheet.addEventListener('pointermove', (e) => {
@@ -246,14 +253,14 @@ sheet.addEventListener('pointermove', (e) => {
     sheet.setPointerCapture(e.pointerId);
     sheet.classList.add('is-dragging');
   }
-  state.sheetH = drag.startH - dy;
+  state.sheetH = drag.startPos - dy;
   layoutSheet();
 });
 
 function endDrag(e) {
   if (!drag || e.pointerId !== drag.id) return;
   if (drag.moving) {
-    state.sheetH = sheetHeight();
+    state.sheetH = sheetPosition().pos;
     saveState();
     sheet.classList.remove('is-dragging');
     suppressClickUntil = performance.now() + 350;
