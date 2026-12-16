@@ -132,13 +132,15 @@ const overdue = (t, today) => !t.done && !t.removed && !t.archived && (t.due < t
 function taskNode(t, today) {
   const box = el('input', { type: 'checkbox', checked: t.done, disabled: t.removed });
   box.setAttribute('aria-label', `Зроблено: ${t.subject}`);
-  // Никаких меток на карточке: просроченное выделяется красной рамкой, сделанное и убранное — зачёркиванием.
+  // Меток на карточке нет: просроченное — красная рамка, сделанное — зачёркивание.
+  // Удалённое учителем тоже зачёркнуто, но с подписью — иначе его не отличить от сделанного.
   const li = el('li', { className: `task${t.done ? ' done' : ''}${t.removed ? ' removed' : ''}${t.archived ? ' archived' : ''}${overdue(t, today) ? ' late' : ''}` },
     box,
     el('div', { className: 'body' },
       el('div', { className: 'subject' }, t.subject,
         t.kind && el('span', { className: `kind${IMPORTANT_KINDS.has(t.kind) ? ' important' : ''}`, textContent: ` · ${KIND_ONE[t.kind]}` })),
       el('div', { className: t.text ? 'text' : 'text none', textContent: t.text || 'Без тексту завдання' }),
+      t.removed && el('div', { className: 'removed-note', textContent: 'Вчитель видалив це завдання' }),
       t.note && el('div', { className: 'note mine', textContent: `✎ ${t.note}` })));
   if (overdue(t, today)) li.querySelector('.subject').setAttribute('aria-label', `${t.subject}, прострочено`);
   if (data.canAnswer && !t.removed) {

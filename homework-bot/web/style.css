@@ -301,3 +301,6 @@ main.enter > *:not(.tabbar) { animation: enter .22s ease-out; }
 .attach-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pdf-toggle { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 15px; flex-wrap: wrap; }
 .pdf-toggle input { width: 20px; height: 20px; }
+
+/* Удалённое учителем задание: подпись под зачёркнутым текстом */
+.removed-note { font-size: 13px; color: var(--muted); margin-top: 2px; }
