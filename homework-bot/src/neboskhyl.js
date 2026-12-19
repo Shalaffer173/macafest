@@ -306,3 +306,46 @@ export function createSkyLog(db, { now = () => Date.now() } = {}) {
 
   return { record, alarmsCount, trained, predict, report, train };
 }
+
+/**
+ * Сообщения в Telegram о шансе тревоги для тех, кто включил их командой /trivoga.
+ * Только когда прогноз обучен и тревоги ещё нет. Без спама: не чаще раза в 15 минут,
+ * раньше — только если шанс вырос на 15+ пунктов. После отбоя счётчик сбрасывается.
+ */
+export function createSkyNotifier({ db, log, send, eligible, minPct = 30, now = () => Date.now() }) {
+  db.exec('CREATE TABLE IF NOT EXISTS sky_subs (tg_id INTEGER PRIMARY KEY, since TEXT NOT NULL)');
+  let last = null; // { at, p }
+  const subscribed = (tgId) => !!db.prepare('SELECT 1 FROM sky_subs WHERE tg_id = ?').get(tgId);
+
+  function toggle(tgId) {
+    if (subscribed(tgId)) { db.prepare('DELETE FROM sky_subs WHERE tg_id = ?').run(tgId); return false; }
+    db.prepare('INSERT INTO sky_subs (tg_id, since) VALUES (?, ?)').run(tgId, new Date(now()).toISOString());
+    return true;
+  }
+
+  function text(p, t, count) {
+    const what = [t.count > 1 ? `${t.type} ×${t.count}` : t.type, t.distanceKm != null && `${Math.round(t.distanceKm)} км`,
+      t.minutes != null && `≈${Math.max(1, Math.round(t.minutes))} хв`, t.direction && `біля: ${t.direction}`, count > 1 && `цілей: ${count}`].filter(Boolean).join(' · ');
+    return [`🎲 Шанс тривоги в Дніпрі в найближчі ${HORIZON_MIN} хв: ${p}%`, what,
+      `Джерело: ${SOURCE.name} — ${SOURCE.url}. Це прогноз за статистикою, не офіційне оповіщення: при тривозі — в укриття.`].join('\n');
+  }
+
+  /** Вызывается на каждое обновление картины (раз в ~15 с). Возвращает текст, если что-то отправили. */
+  async function update(snapshot) {
+    if (!snapshot) return null;
+    if (snapshot.alarm) { last = null; return null; } // при тревоге прогнозы не шлём; после отбоя — с чистого листа
+    if (!log.trained()) return null;
+    const f = forecast(snapshot);
+    if (!f.threat) return null;
+    const p = log.predict(f.approaching)?.p;
+    if (p == null || p < minPct) return null;
+    if (last && now() - last.at < 15 * 60_000 && p < last.p + 15) return null;
+    last = { at: now(), p };
+    const msg = text(p, f.threat, f.count);
+    const subs = db.prepare('SELECT tg_id FROM sky_subs').all().map((r) => r.tg_id).filter(eligible);
+    for (const id of subs) await send(id, msg);
+    return msg;
+  }
+
+  return { toggle, subscribed, update };
+}

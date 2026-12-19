@@ -123,3 +123,31 @@ test('несколько областей: тревога из своей, це�
   assert.equal(s.threat.distanceKm, 40); // high важнее medium
   assert.ok(updates.length >= 1);
 });
+
+test('сообщения /trivoga: порог, антиспам, тишина при тревоге', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createSkyNotifier } = await import('../src/neboskhyl.js');
+  let clock = 0, p = 40;
+  const sent = [];
+  const log = { trained: () => true, predict: () => ({ p }) };
+  const n = createSkyNotifier({ db: new DatabaseSync(':memory:'), log, minPct: 30, now: () => clock,
+    send: async (id, t) => sent.push([id, t]), eligible: (id) => id !== 3 });
+  assert.equal(n.toggle(1), true);
+  n.toggle(3); // не из школы — не получит
+  const shahed = { alarm: false, threats: [{ typeKey: 'shahed', type: 'шахед', count: 1, distanceKm: 25, minutes: 9, probability: 75, toPoint: true }] };
+  assert.match(await n.update(shahed), /Шанс тривоги в Дніпрі в найближчі 10 хв: 40%\nшахед · 25 км · ≈9 хв/);
+  assert.deepEqual(sent.map(([id]) => id), [1]);
+  clock += 5 * 60_000;
+  assert.equal(await n.update(shahed), null); // 5 минут, шанс тот же — молчим
+  p = 60;
+  assert.ok(await n.update(shahed)); // вырос на 20 пунктов — пишем
+  assert.equal(await n.update({ ...shahed, alarm: true }), null); // тревога — молчим
+  clock += 60_000;
+  assert.ok(await n.update(shahed)); // после отбоя — заново
+  p = 20; clock += 60 * 60_000;
+  assert.equal(await n.update(shahed), null); // ниже порога
+  assert.equal(n.toggle(1), false);
+  p = 90; clock += 60 * 60_000;
+  await n.update(shahed);
+  assert.equal(sent.length, 3); // отписался — больше не получает
+});

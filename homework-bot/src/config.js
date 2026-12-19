@@ -43,6 +43,7 @@ export const config = {
     // Доступ дан только для школьного бота: показываем тем, у кого в дневнике эта школа (часть названия).
     school: (env.NEBOSKHYL_SCHOOL || '').toLowerCase(),
     public: env.NEBOSKHYL_PUBLIC === '1', // по умолчанию карточку видит только ADMIN_ID
+    notifyMin: Math.min(100, Math.max(0, Number(env.NEBOSKHYL_NOTIFY_MIN ?? 30) || 0)), // с какого шанса писать в /trivoga, %
   },
 };
 

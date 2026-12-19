@@ -18,7 +18,7 @@ import { kyivNow, nextSchoolDay, scheduleText, digestText, nowText, bellsText, m
 import * as eschool from './eschool.js';
 import * as demo from './demo.js';
 import { createAi } from './ai.js';
-import { createSky, createSkyLog, MIN_ALARMS, MIN_SAMPLES, HORIZON_MIN } from './neboskhyl.js';
+import { createSky, createSkyLog, createSkyNotifier, MIN_ALARMS, MIN_SAMPLES, HORIZON_MIN } from './neboskhyl.js';
 
 // Необработанная ошибка в фоне не должна молча валить бота: пишем её в журнал и работаем дальше.
 // Если упадёт совсем (uncaughtException), процесс завершится и npm run tunnel перезапустит его.
@@ -30,7 +30,12 @@ const db = openDb(config.dbPath);
 const stats = createStats(db, config.secretKey);
 const ai = createAi({ db, config: config.ai, demo: config.demo });
 const skyLog = createSkyLog(db);
-const sky = config.nebo.key && !config.demo ? createSky({ ...config.nebo, regions: config.nebo.region, onUpdate: skyLog.record, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
+// Сообщения о шансе тревоги (/trivoga). bot объявлен ниже: notifier вызывается только после первого ответа API.
+const skyNotify = createSkyNotifier({ db, log: skyLog, minPct: config.nebo.notifyMin,
+  send: (id, text) => bot?.send(id, text),
+  eligible: (id) => skyFor(id, db.prepare('SELECT school_name FROM users WHERE tg_id = ?').get(id)?.school_name) });
+const onSky = (m) => { skyLog.record(m); skyNotify.update(m).catch((e) => console.error('[nebo] сообщения:', e.message)); };
+const sky = config.nebo.key && !config.demo ? createSky({ ...config.nebo, regions: config.nebo.region, onUpdate: onSky, userAgent: `CharityES/${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}` }) : null;
 sky?.start();
 // Пока прогноз не обучен, карточку видит только владелец. NEBOSKHYL_PUBLIC=1 — показать ученикам своей школы.
 const skyFor = (tgId, school) => sky && (tgId === config.adminId
@@ -184,6 +189,18 @@ commands['/nebo'] = {
   run: async (tgId) => (config.adminId && tgId === config.adminId
     ? { text: sky ? sky.debug() : 'Небосхил вимкнено: немає NEBOSKHYL_API_KEY у .env' }
     : { text: 'Открой дневник кнопкой ниже или отправь /help.', button: true }),
+};
+commands['/trivoga'] = {
+  // В меню команд — только когда прогноз открыт для класса (NEBOSKHYL_PUBLIC=1).
+  description: config.nebo.public && config.nebo.key ? 'шанс тривоги в повідомленнях: увімкнути/вимкнути' : undefined,
+  run: async (tgId) => {
+    const school = db.prepare('SELECT school_name FROM users WHERE tg_id = ?').get(tgId)?.school_name;
+    if (!skyFor(tgId, school)) return { text: 'Открой дневник кнопкой ниже или отправь /help.', button: true };
+    const on = skyNotify.toggle(tgId);
+    return { text: on
+      ? `🎲 Увімкнено. Напишу, коли до Дніпра щось летить і шанс тривоги в найближчі ${HORIZON_MIN} хв — від ${config.nebo.notifyMin}%. Не частіше ніж раз на 15 хв.\nЦе прогноз за статистикою, не оповіщення: при тривозі — в укриття. Вимкнути: /trivoga`
+      : '🔕 Вимкнено. Увімкнути знову: /trivoga' };
+  },
 };
 commands['/nebostat'] = {
   run: async (tgId) => (config.adminId && tgId === config.adminId
