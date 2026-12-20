@@ -126,8 +126,10 @@ async function watchLogin() {
 
 // ---------- вкладка «Домашка» ----------
 
-/** Просрочено: не сделано, а день урока прошёл. Добавленное задним числом считается просроченным всегда. */
-const overdue = (t, today) => !t.done && !t.removed && !t.archived && (t.due < today || t.backdated);
+/** Просрочено: не сделано, а день урока прошёл. Добавленное задним числом считается просроченным всегда.
+ *  Задание без даты просроченным не бывает: срока у него нет, «ближайший урок» подставил бот. */
+const overdue = (t, today) => !t.done && !t.removed && !t.archived && !t.undated && (t.due < today || t.backdated);
+const undatedOpen = (t) => t.undated && !t.done && !t.removed && !t.archived;
 
 function taskNode(t, today) {
   const box = el('input', { type: 'checkbox', checked: t.done, disabled: t.removed });
@@ -141,6 +143,8 @@ function taskNode(t, today) {
         t.kind && el('span', { className: `kind${IMPORTANT_KINDS.has(t.kind) ? ' important' : ''}`, textContent: ` · ${KIND_ONE[t.kind]}` })),
       el('div', { className: t.text ? 'text' : 'text none', textContent: t.text || 'Без тексту завдання' }),
       t.removed && el('div', { className: 'removed-note', textContent: 'Вчитель видалив це завдання' }),
+      t.undated && el('div', { className: 'removed-note', textContent: ['Без дати', t.assigned && `задано ${shortDate(t.assigned)}`,
+        `найближчий урок ${shortDate(t.due)}`].filter(Boolean).join(' · ') }),
       t.note && el('div', { className: 'note mine', textContent: `✎ ${t.note}` })));
   if (overdue(t, today)) li.querySelector('.subject').setAttribute('aria-label', `${t.subject}, прострочено`);
   if (data.canAnswer && !t.removed) {
@@ -249,14 +253,18 @@ function skeleton(n) {
 function taskGroups(list, today, { overdue = false, desc = false } = {}) {
   const groups = new Map();
   for (const t of list) {
-    const key = overdue && t.due < today ? 'overdue' : t.due;
+    // Несделанные задания без даты — своей группой: их день недели ничего не значит.
+    const key = undatedOpen(t) ? 'undated' : overdue && t.due < today ? 'overdue' : t.due;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(t);
   }
-  const keys = [...groups.keys()].sort((a, b) => (a === 'overdue' ? -1 : b === 'overdue' ? 1 : a < b ? -1 : 1));
+  const special = ['overdue', 'undated'].filter((k) => groups.has(k)); // всегда сверху
+  const keys = [...groups.keys()].filter((k) => !special.includes(k)).sort();
   if (desc) keys.reverse();
+  keys.unshift(...special);
+  const title = (k) => (k === 'overdue' ? 'Прострочено' : k === 'undated' ? 'Без дати' : dayLabel(k, today));
   return keys.flatMap((k) => [
-    el('h2', { className: k === 'overdue' ? 'overdue' : '', textContent: k === 'overdue' ? 'Прострочено' : dayLabel(k, today) }),
+    el('h2', { className: k === 'overdue' ? 'overdue' : '', textContent: title(k) }),
     el('ul', {}, ...groups.get(k).map((t) => taskNode(t, today))),
   ]);
 }
@@ -1269,6 +1277,12 @@ function renderToday(today) {
   const debtRow = debts.length > 0 && el('button', { className: 'linkrow debts' },
     el('span', {}, `Борги: ${debts.length}`), el('span', { className: 'go', textContent: '›' }));
   if (debtRow) debtRow.addEventListener('click', () => { filter = 'todo'; switchView('homework'); });
+  // Задания без даты: не долг, но и забыть нельзя — показываем, если их нет в блоках на сегодня/завтра.
+  const shownIds = new Set([...todayTasks, ...tomorrowTasks].map((t) => t.id));
+  const undated = live.filter((t) => undatedOpen(t) && !shownIds.has(t.id));
+  const undatedRow = undated.length > 0 && el('button', { className: 'linkrow' },
+    el('span', {}, `Без дати: ${undated.length}`), el('span', { className: 'go', textContent: '›' }));
+  if (undatedRow) undatedRow.addEventListener('click', () => { filter = 'todo'; switchView('homework'); });
 
   const allGrades = el('button', { className: 'mini', textContent: 'Усі оцінки ›' });
   allGrades.addEventListener('click', () => switchView('grades'));
@@ -1278,6 +1292,7 @@ function renderToday(today) {
     nowCard(today),
     ...upcomingImportant(today, hidden),
     debtRow,
+    undatedRow,
     ...block('Здати сьогодні', todayTasks, 'На сьогодні нічого не задано'),
     ...block(tomorrow === addDays(today, 1) ? 'На завтра' : dayLabel(tomorrow, today), tomorrowTasks, 'Поки нічого не задано'),
     el('h2', { textContent: 'Нові оцінки' }),
